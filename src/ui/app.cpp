@@ -24,8 +24,16 @@ using chess::Position;
 
 namespace {
 constexpr float M = 24;
-constexpr float PanelW = 360;
 constexpr float BarH = 52;
+
+chess::Piece botPiece(int elo) {
+    if (elo < 900) return chess::WPawn;
+    if (elo < 1400) return chess::WKnight;
+    if (elo < 1700) return chess::WBishop;
+    if (elo < 2100) return chess::WRook;
+    if (elo < 2500) return chess::WQueen;
+    return chess::WKing;
+}
 
 Position previewPosition() {
     Position p;
@@ -99,11 +107,6 @@ void drawLevelBadge(Vector2 c, float rad, int elo, bool unknown) {
     textCentered(std::to_string(L.number), box, rad * 0.9f, hex(L.color), true);
 }
 
-void drawProgressBar(Rectangle r, float k, ::Color fill) {
-    roundRect(r, r.height / 2, mix(theme().bg, theme().text, 0.08f));
-    if (k > 0) roundRect({r.x, r.y, std::max(r.height, r.width * k), r.height}, r.height / 2, fill);
-}
-
 std::FILE*& logFile() {
     static std::FILE* f = nullptr;
     return f;
@@ -113,7 +116,7 @@ std::FILE*& logFile() {
 
 int App::run(int argc, char** argv) {
     std::string shotScreen, shotTheme, shotPieces;
-    bool shotMax = false;
+    bool shotMax = false, compact = false;
     int shotFrames = 20;
     for (int i = 1; i + 1 < argc; ++i) {
         if (!std::strcmp(argv[i], "--shot")) shotFile_ = argv[++i];
@@ -121,6 +124,7 @@ int App::run(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--theme")) shotTheme = argv[++i];
         else if (!std::strcmp(argv[i], "--pieces")) shotPieces = argv[++i];
         else if (!std::strcmp(argv[i], "--max")) shotMax = argv[++i][0] == '1';
+        else if (!std::strcmp(argv[i], "--compact")) compact = argv[++i][0] == '1';
         else if (!std::strcmp(argv[i], "--frames")) shotFrames = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--log")) logFile() = std::fopen(argv[++i], "w");
     }
@@ -146,6 +150,7 @@ int App::run(int argc, char** argv) {
                           std::max(0, (GetMonitorHeight(mon) - int(800 * k)) / 2));
     }
     if (shotFile_.empty() || shotMax) MaximizeWindow();
+    else if (compact) SetWindowSize(int(1000 * scale()), int(680 * scale()));
     SetExitKey(KEY_NULL);
 
     const fs::path appDir = exeDir();
@@ -210,6 +215,17 @@ int App::run(int argc, char** argv) {
     if (!icon.data) icon = pieces_.get("cburnett").renderImage(chess::WKnight, 64);
     SetWindowIcon(icon);
     UnloadImage(icon);
+    auto artwork = [&](const char* name) {
+        const auto path = (assetsDir_ / name).u8string();
+        Texture2D tex = LoadTexture(reinterpret_cast<const char*>(path.c_str()));
+        if (tex.id) {
+            GenTextureMipmaps(&tex);
+            SetTextureFilter(tex, TEXTURE_FILTER_TRILINEAR);
+        }
+        return tex;
+    };
+    dusk_ = artwork("dusk.png");
+    owl_ = artwork("lessons/coach.png");
 
     if (!shotScreen.empty()) setupShot(shotScreen);
 
@@ -234,6 +250,8 @@ int App::run(int argc, char** argv) {
         std::lock_guard<std::mutex> lock(helperMutex_);
         helperEngine_.stop();
     }
+    if (dusk_.id) UnloadTexture(dusk_);
+    if (owl_.id) UnloadTexture(owl_);
     pieces_.unloadAll();
     ui::shutdown();
     importProgress_.cancel = true;
@@ -317,158 +335,142 @@ void App::frame() {
     EndDrawing();
 }
 
-void App::drawMenu() {
+void App::drawMenuNav(float width) {
     const Theme& t = theme();
-    const float W = (float)screenW(), H = (float)screenH();
-    const float gap = 14, top = 56;
-    const float width = std::min(W - 72, 1360.0f);
-    const float left = (W - width) / 2;
-    const float colW = (width - 48) / 2;
-    const float half = (colW - gap) / 2;
-    const float boardSize = std::floor(std::min(colW, H - top - 192) / 8) * 8;
-    const float rx = W - left - colW, rw = colW;
-    const float bottom = top + boardSize + 160;
-    const float playY = top + 94;
-    const float planY = playY + 110;
-    const float listY = planY + 108;
-    const float rowH = (bottom - 60 - listY) / 3;
-    auto& pieces = pieces_.get(settings_.pieceSet);
+    const float h = screenH();
+    DrawRectangleRec({0, 0, width, h}, t.panel);
+    const float x = 25, y = 41;
+    for (int i = 0; i < 3; ++i) DrawRectangleRec({x + 11 * i, y, 7, 11}, t.accent);
+    DrawRectangleRec({x, y + 7, 29, 6}, t.accent);
+    DrawRectangleRec({x + 5, y + 14, 19, 13}, t.accent);
+    DrawRectangleRec({x + 1, y + 28, 27, 5}, t.accent);
+    text("Шахматный", {x + 44, y - 6}, 18, t.text, true);
+    text("тренер", {x + 44, y + 15}, 18, t.text, true);
 
-    text("Шахматный тренер", {left, top}, 36, t.text, true);
-    if (!drawUpdateBanner({left, top + 44, colW, 42}))
-        text("Выбери режим или реши задачу на доске", {left, top + 50}, 17, t.sub);
-
-    for (int i = 0; i < 2; ++i) {
-        const Rectangle r{left + i * (half + gap), playY, half, 96};
-        const bool hot = hovered(r);
-        const ::Color bg = i ? t.panel2 : t.accent;
-        const ::Color fg = i ? t.text : t.accentText;
-        roundRect(r, 14, hot ? mix(bg, fg, 0.09f) : bg);
-        const float size = half > 255 ? 76.0f : 56.0f;
-        pieces.draw(chess::makePiece(chess::White, i ? chess::King : chess::Knight),
-                    {r.x + half - size - 7, r.y + (r.height - size) / 2, size, size});
-        text(i ? "На рейтинг" : "Играть", {r.x + 18, r.y + 20}, 23, fg, true);
-        text(i ? "Подбор по Elo" : "С ботом или другом", {r.x + 18, r.y + 56}, 15, i ? t.sub : fg);
+    const float step = std::clamp((h - 300) / 7, 46.0f, 60.0f);
+    auto link = [&](float top, int icon, const char* title, bool active = false) {
+        const Rectangle r{12, top, width - 24, 44};
+        const bool hot = !active && hovered(r);
+        if (hot || active) roundRect(r, 6, active ? fade(t.accent, 0.15f) : t.panel2);
+        const Color ink = active ? t.accent : hot ? t.text : t.sub;
+        symbol(icon, {r.x + 26, top + 22}, ink);
+        text(title, {r.x + 51, top + 11}, 18, ink, hot || active);
         if (hot) setHandCursor();
-        if (clicked(r)) {
-            if (i) openRated();
-            else newGameOpen_ = true;
-        }
-    }
-
-    const Rectangle daily{left, planY, colW, 94};
-    const auto& plan = todayPlan();
-    int done = 0;
-    for (const auto& it : plan) done += it.complete();
-    const bool all = storage::planComplete(plan);
-    roundRect(daily, 12, hovered(daily) ? t.panel2 : t.panel);
-    text("План дня", {left + 18, planY + 12}, 20, t.text, true);
-    text(all ? "Всё выполнено!" : "Выполнено " + std::to_string(done) + " из " + std::to_string(plan.size()) +
-         " · около " + std::to_string(storage::planMinutes(plan)) + " мин", {left + 18, planY + 43}, 16, all ? t.good : t.sub);
-    streakFlame({left + colW - 20, planY + 20}, storage::liveStreak(profile_.streak(), storage::Profile::today()), 20);
-    drawProgressBar({left + 18, planY + 74, colW - 36, 6}, plan.empty() ? 0 : float(done) / plan.size(), all ? t.good : t.accent);
-    if (hovered(daily)) setHandCursor();
-    if (clicked(daily)) screen_ = Screen::Plan;
-
-    struct Item {
-        const char* title;
-        const char* desc;
-        chess::PieceType piece;
-        Screen screen;
+        return hot && clicked(r);
     };
-    const Item items[] = {
-        {"Задачи", "Тактика и ошибки", chess::Knight, Screen::Puzzles},
-        {"Уроки", "Пошаговый курс", chess::Pawn, Screen::Lessons},
-        {"Дебюты", "Повторение вариантов", chess::Bishop, Screen::Openings},
-        {"Эндшпили", "Игра со Stockfish", chess::King, Screen::Endgames},
-        {"Анализ", "Разбор партии", chess::Queen, Screen::Analysis},
-        {"Видение доски", "Ходы на время", chess::Rook, Screen::Vision},
-    };
-    for (int i = 0; i < 6; ++i) {
-        const auto& item = items[i];
-        const Rectangle r{left + (i % 2) * (half + gap), listY + (i / 2) * rowH, half, rowH};
-        const float cy = r.y + rowH / 2;
-        if (hovered(r)) {
-            roundRect(r, 10, t.panel2);
-            setHandCursor();
-        }
-        if (i < 4) DrawRectangleRec({r.x, r.y + rowH - 1, half, 1}, t.border);
-        pieces.draw(chess::makePiece(chess::White, item.piece), {r.x + 8, cy - 18, 36, 36});
-        text(item.title, {r.x + 54, cy - 23}, 19, t.text, true);
-        text(item.desc, {r.x + 54, cy + 5}, 15, t.sub);
-        if (!clicked(r)) continue;
-        switch (item.screen) {
-        case Screen::Puzzles: openPuzzles(PuzzleMode::Rated); break;
-        case Screen::Lessons: lessonIdx_ = -1; screen_ = item.screen; break;
-        case Screen::Openings: opRep_ = -1; screen_ = item.screen; break;
-        case Screen::Endgames: egIdx_ = -1; screen_ = item.screen; break;
-        case Screen::Analysis: openLastReview(Screen::Menu); break;
-        case Screen::Vision: openVision(training::VisionMode::Square); break;
-        default: break;
-        }
+    float top = 108;
+    link(top, 0xe80f, "Главная", true);
+    if (link(top += step, 0xe734, "Задачи")) openPuzzles(PuzzleMode::Rated);
+    if (link(top += step, 0xe8f1, "Уроки")) {
+        lessonIdx_ = -1;
+        lessonLibrary_ = false;
+        pathSelection_ = -1;
+        screen_ = Screen::Lessons;
     }
-    if (button({left, bottom - 44, 160, 44}, "Настройки")) {
+    if (link(top += step, 0xe7be, "Дебюты")) {
+        opRep_ = -1;
+        screen_ = Screen::Openings;
+    }
+    if (link(top += step, 0xe7c1, "Эндшпили")) {
+        egIdx_ = -1;
+        screen_ = Screen::Endgames;
+    }
+    if (link(top += step, 0xe7b3, "Видение доски")) openVision(training::VisionMode::Square);
+    if (link(top + step, 0xe9d9, "Анализ")) openLastReview(Screen::Menu);
+    if (link(h - 181, 0xe713, "Настройки")) {
         settingsReturn_ = Screen::Menu;
         screen_ = Screen::Settings;
     }
-    if (button({left + colW - 96, bottom - 44, 96, 44}, "Выход", Style::Ghost)) quit_ = true;
+    if (link(h - 135, 0xe7e8, "Выход")) quit_ = true;
 
-    if (boardSize >= 200) {
-        if (!menuPuzzle_ && puzzles_.empty() && puzzlesLoading_.valid() &&
-            puzzlesLoading_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
-            puzzles_ = puzzlesLoading_.get();
-        if (!menuPuzzle_ && !puzzles_.empty()) {
-            pmode_ = PuzzleMode::Rated;
-            nextPuzzle();
-            menuPuzzle_ = true;
-        }
-        const Rectangle br{rx + (rw - boardSize) / 2, top, boardSize, boardSize};
-        roundRect({br.x - 8, br.y - 8, br.width + 16, br.height + 16}, 12, t.panel);
-        const bool live = menuPuzzle_ && puzzleState_ != PuzzleState::Empty;
-        if (live) {
-            puzzleBoard(br);
-            const float cy = br.y + boardSize + 20;
-            std::string label = std::string(run_.playerColor() == chess::White ? "Задача: ход белых" : "Задача: ход чёрных") +
-                                " · " + std::to_string(run_.puzzle().rating);
-            ::Color lc = t.text;
-            if (puzzleState_ == PuzzleState::Solved) label = puzzleFailed_ ? "Решение показано" : "Решено!", lc = t.good;
-            if (puzzleState_ == PuzzleState::Wrong) label = "Не тот ход — попробуй ещё", lc = t.danger;
-            if (puzzleState_ == PuzzleState::Reply) label = "Верно! Продолжай", lc = t.good;
-            if (puzzleDelta_) label += puzzleDelta_ > 0 ? "  +" + std::to_string(puzzleDelta_) : "  " + std::to_string(puzzleDelta_);
-            text(label, {br.x, cy + 10}, 18, lc, true);
-            const Rectangle nb{br.x + boardSize - 130, cy, 130, 40};
-            if (puzzleState_ == PuzzleState::Solved) {
-                if (button(nb, "Следующая", Style::Primary, true, 15)) nextPuzzle();
-            } else if (button(nb, "Решение", Style::Ghost, puzzleState_ == PuzzleState::Play || puzzleState_ == PuzzleState::Wrong, 15)) {
-                showPuzzleSolution();
-            }
-        } else {
-            static const Position demo = previewPosition();
-            drawMiniBoard(br, demo, pieces_.get(settings_.pieceSet), t);
-        }
-
-        const Rectangle pr{br.x - 8, br.y + boardSize + 76, boardSize + 16, 84};
-        const bool hot = hovered(pr);
-        roundRect(pr, 12, hot ? mix(t.panel, t.text, 0.05f) : t.panel);
-        if (hot) setHandCursor();
-        const int elo = profile_.rating();
-        const bool cal = !profile_.calibrated();
-        drawLevelBadge({pr.x + 44, pr.y + 42}, 28, elo, cal);
-        if (cal) {
-            text("Калибровка", {pr.x + 86, pr.y + 14}, 19, t.text, true);
-            text("Партий сыграно " + std::to_string(profile_.calibrationPlayed()) + " из " +
-                     std::to_string(rating::CalibrationGames),
-                 {pr.x + 86, pr.y + 44}, 15, t.sub);
-        } else {
-            const rating::Level& L = rating::levelFor(elo);
-            text(std::to_string(elo) + " Elo", {pr.x + 86, pr.y + 12}, 21, t.text, true);
-            text("Уровень " + std::to_string(L.number), {pr.x + 86 + measure(std::to_string(elo) + " Elo", 21, true).x + 12,
-                                                        pr.y + 16}, 16, hex(L.color), true);
-            drawProgressBar({pr.x + 86, pr.y + 50, pr.width - 86 - 110, 8}, rating::levelProgress(elo), hex(L.color));
-        }
-        text("Профиль ›", {pr.x + pr.width - 96, pr.y + 32}, 16, t.sub);
-        if (clicked(pr)) screen_ = Screen::Profile;
+    const Rectangle profile{0, h - 80, width, 80};
+    if (hovered(profile)) {
+        DrawRectangleRec(profile, t.panel2);
+        setHandCursor();
     }
+    DrawRectangleRec({18, profile.y, width - 36, 1}, t.border);
+    const bool cal = !profile_.calibrated();
+    const int elo = profile_.rating();
+    drawLevelBadge({40, h - 40}, 21, elo, cal);
+    text("Профиль", {75, h - 64}, 18, t.text, true);
+    text(cal ? "Калибровка " + std::to_string(profile_.calibrationPlayed()) + "/" + std::to_string(rating::CalibrationGames)
+             : std::to_string(elo) + " Elo", {75, h - 37}, 15, t.sub);
+    if (clicked(profile)) screen_ = Screen::Profile;
+}
+
+void App::drawMenu() {
+    const Theme& t = theme();
+    const float W = screenW(), H = screenH();
+    const float nav = std::clamp(W * 0.177f, 204.0f, 256.0f);
+    const float gap = std::clamp(W * 0.028f, 24.0f, 48.0f);
+    const float side = std::clamp(W * 0.265f, 278.0f, 416.0f);
+    const float size = std::floor(std::min(W - nav - side - 3 * gap, H - 184) / 8) * 8;
+    const float left = std::round((W + nav - side - size - gap) / 2);
+    const float top = std::round((H - size) / 2);
+    const Rectangle br{left, top, size, size};
+    const float right = left + size + gap;
+    drawMenuNav(nav);
+    if (screen_ != Screen::Menu) return;
+
+    if (!menuPuzzle_ && puzzles_.empty() && puzzlesLoading_.valid() &&
+        puzzlesLoading_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+        puzzles_ = puzzlesLoading_.get();
+    if (!menuPuzzle_ && !puzzles_.empty()) {
+        pmode_ = PuzzleMode::Rated;
+        nextPuzzle();
+        menuPuzzle_ = true;
+    }
+    const bool live = menuPuzzle_ && puzzleState_ != PuzzleState::Empty;
+    if (!drawUpdateBanner({left, top - 64, size, 48})) {
+        text("Тактика", {left, top - 60}, 32, t.text, true);
+        if (live) {
+            const std::string level = "Рейтинг задачи  " + std::to_string(run_.puzzle().rating);
+            text(level, {left + size - measure(level, 16).x, top - 46}, 16, t.sub);
+        }
+    }
+    DrawRectangleRec({left, top + 6, size, size}, fade(BLACK, 0.22f));
+    if (live) {
+        puzzleBoard(br);
+        const float cy = top + size + 18;
+        const bool white = run_.playerColor() == chess::White;
+        std::string label = white ? "Ход белых" : "Ход чёрных";
+        Color ink = t.text;
+        if (puzzleState_ == PuzzleState::Solved) {
+            label = puzzleFailed_ ? "Решение показано" : "Решено!";
+            ink = t.good;
+        } else if (puzzleState_ == PuzzleState::Wrong) {
+            label = "Попробуй ещё";
+            ink = t.danger;
+        } else if (puzzleState_ == PuzzleState::Reply) {
+            label = "Верно! Продолжай";
+            ink = t.good;
+        }
+        if (puzzleDelta_) label += puzzleDelta_ > 0 ? "  +" + std::to_string(puzzleDelta_) : "  " + std::to_string(puzzleDelta_);
+        const Rectangle stone{left + 1, cy + 12, 18, 18};
+        roundRect(stone, 3, white ? WHITE : BLACK);
+        roundRectLines(stone, 3, 1, t.sub);
+        text(label, {left + 32, cy + 8}, 19, ink, true);
+        const Rectangle next{left + size - 144, cy, 144, 42};
+        if (puzzleState_ == PuzzleState::Solved) {
+            if (button(next, "Следующая", Style::Primary)) nextPuzzle();
+        } else if (button(next, "Решение", Style::Secondary, puzzleState_ == PuzzleState::Play || puzzleState_ == PuzzleState::Wrong))
+            showPuzzleSolution();
+    } else {
+        static const Position demo = previewPosition();
+        drawMiniBoard(br, demo, pieces_.get(settings_.pieceSet), t);
+        text(puzzlesLoading_.valid() ? "Загрузка задач…" : "Нет доступных задач", {left, top + size + 24}, 18, t.sub);
+    }
+
+    float y = top - 58;
+    if (dusk_.id) {
+        const float height = side * dusk_.height / dusk_.width;
+        DrawTexturePro(dusk_, {0, 0, float(dusk_.width), float(dusk_.height)}, {right, y, side, height}, {}, 0, WHITE);
+        y += height + 14;
+    }
+    if (button({right, y, side, 52}, "Новая партия", Style::Primary, true, 20)) newGameOpen_ = true;
+    if (button({right, y + 62, side, 46}, "Играть на рейтинг", Style::Secondary)) openRated();
+    y += 142;
+    drawMenuPlan({right, y, side, top + size + 60 - y});
 }
 
 void App::drawNewGameModal() {
@@ -490,32 +492,34 @@ void App::drawNewGameModal() {
     if (chip({x0 + 160, y, 170, 44}, "Друг рядом", !vsBot)) settings_.vsBot = false;
     toggle({x0 + 340, y, 160, 44}, "Тренер", settings_.coachMode);
     if (vsBot) toggle({x0 + 510, y, 160, 44}, "Вслепую", blindPick_);
-    toggle({x0 + 680, y, 172, 44}, "Шахматы-960", chess960_);    y += 60;
+    toggle({x0 + 680, y, 172, 44}, "Шахматы-960", chess960_);
+    y += 60;
 
     if (vsBot) {
         text("Выбери бота", {x0, y}, 15, t.sub);
         y += 24;
         const auto& list = engine::bots();
-        const float gap = 10, cw = (inner - 3 * gap) / 4, ch = 80;
+        const float gap = 10, cw = (inner - 4 * gap) / 5, ch = 92;
         for (size_t i = 0; i < list.size(); ++i) {
             const engine::BotProfile& b = list[i];
-            const Rectangle c{x0 + (i % 4) * (cw + gap), y + (i / 4) * (ch + gap), cw, ch};
+            const Rectangle c{x0 + (i % 5) * (cw + gap), y + (i / 5) * (ch + gap), cw, ch};
             const bool sel = settings_.botId == b.id;
             const bool hot = hovered(c);
-            roundRect(c, 10, sel ? fade(t.accent, 0.16f) : (hot ? mix(t.panel2, t.text, 0.06f) : t.panel2));
-            if (sel) roundRectLines(c, 10, 2, t.accent);
+            roundRect(c, 6, sel ? fade(t.accent, 0.16f) : (hot ? mix(t.panel2, t.text, 0.06f) : t.panel2));
+            if (sel) roundRectLines(c, 6, 2, t.accent);
             if (hot) setHandCursor();
-            const ::Color av = hex(b.color);
-            DrawCircleV({c.x + 30, c.y + 30}, 18, av);
-            textCentered(b.name.substr(0, 2), {c.x + 12, c.y + 12, 36, 36}, 18, WHITE, true);
-            text(b.name, {c.x + 58, c.y + 12}, 17, t.text, true);
-            text(std::to_string(b.rating), {c.x + 58, c.y + 34}, 14, t.sub);
-            textWrapped(b.style, {c.x + 14, c.y + 56, c.width - 24, 30}, 13, t.sub);
-            if (b.stockfishElo > 0 && stockfishExe_.empty())
-                text("нужен Stockfish", {c.x + c.width - 112, c.y + 12}, 12, t.danger);
+            pieces_.get(settings_.pieceSet).draw(botPiece(b.rating), {c.x + 10, c.y + 9, 40, 40});
+            text(std::to_string(b.rating), {c.x + 59, c.y + 17}, 19, sel ? t.accent : t.sub, true);
+            text(b.name, {c.x + 14, c.y + 57}, 17, t.text, true);
             if (clicked(c)) settings_.botId = b.id;
         }
-        y += float((list.size() + 3) / 4) * (ch + gap) + 6;
+        y += float((list.size() + 4) / 5) * (ch + gap) + 6;
+        if (const auto* bot = engine::botById(settings_.botId)) {
+            const bool missing = bot->stockfishElo > 0 && stockfishExe_.empty();
+            textWrapped(missing ? "Для этого соперника нужен Stockfish" : bot->desc,
+                        {x0, y, inner, 44}, 17, missing ? t.danger : t.sub);
+        }
+        y += 50;
     }
 
     const float colorW = vsBot ? 3 * 92.0f + 2 * 8.0f : 0.0f;
@@ -839,7 +843,9 @@ void App::playUserMove(Move m) {
 void App::drawGame() {
     const float W = (float)screenW(), H = (float)screenH();
     const float gap = 8;
-    const float availW = W - 3 * M - PanelW;
+    const float panelW = std::clamp(W * 0.31f, 360.0f, 460.0f);
+    const float gutter = std::clamp(W * 0.032f, 28.0f, 56.0f);
+    const float availW = W - 2 * M - gutter - panelW;
     const float availH = H - 2 * M - 2 * (BarH + gap);
     const float boardSize = std::floor(std::min(availW, availH) / 8) * 8;
     const float bx = M + std::floor((availW - boardSize) / 2);
@@ -903,22 +909,23 @@ void App::drawGame() {
     if (overlay) drawGameOver(boardRect);
     if (!pendingMove_.isNone()) drawBlunderWarning(boardRect);
 
-    const float px = W - M - PanelW;
+    const float px = bx + boardSize + gutter;
     float py = M;
-    drawStatusCard({px, py, PanelW, 84});
+    drawStatusCard({px, py, panelW, 84});
     py += 84 + 12;
     if (coachOn_) {
-        drawCoachCard({px, py, PanelW, 172});
+        drawCoachCard({px, py, panelW, 172});
         py += 172 + 12;
     }
 
-    const float actionsH = 4 * 46 + 3 * 8;
-    const Rectangle movesRect{px, py, PanelW, H - M - py - actionsH - 12};
+    const float actionH = coachOn_ && H < 740 ? 36.0f : 46.0f;
+    const float actionsH = 4 * actionH + 3 * 8;
+    const Rectangle movesRect{px, py, panelW, H - M - py - actionsH - 12};
     drawMoveList(movesRect);
     py = movesRect.y + movesRect.height + 12;
 
-    const float bw = (PanelW - 8) / 2;
-    auto cell = [&](int i) { return Rectangle{px + (i % 2) * (bw + 8), py + (i / 2) * 54.0f, bw, 46}; };
+    const float bw = (panelW - 8) / 2;
+    auto cell = [&](int i) { return Rectangle{px + (i % 2) * (bw + 8), py + (i / 2) * (actionH + 8), bw, actionH}; };
     if (button(cell(0), "Отменить ход", Style::Secondary, session_.canUndo() && !(rated_ && !session_.over())))
         undoMove();
     if (button(cell(1), "Перевернуть")) flipped_ = !flipped_;
@@ -937,7 +944,7 @@ void App::drawGame() {
     const bool canReview = !session_.moves().empty() && (session_.over() || !bot_);
     if (button(cell(4), "Разбор партии", Style::Secondary, canReview))
         openReview(session_.toGame(), bot_ ? (humanColor_ == chess::White ? 0 : 1) : -1, Screen::Game);
-    if (button(cell(5), "Новая партия")) newGameOpen_ = true;
+    if (button(cell(5), "Новая партия", session_.over() ? Style::Primary : Style::Secondary)) newGameOpen_ = true;
     if (blind_ && !session_.over()) {
         if (button(cell(6), "Показать доску", Style::Secondary, blindNow) || (blindNow && IsKeyPressed(KEY_SPACE)))
             peekUntil_ = GetTime() + 2.5;
@@ -976,15 +983,12 @@ void App::drawPlayerBar(Rectangle r, chess::Color side, const Position& shown) {
     const Theme& t = theme();
     const Vector2 c{r.x + 22, r.y + r.height / 2};
     const bool isBot = bot_ && side != humanColor_;
-    if (isBot) {
-        const ::Color av = hex(bot_->color);
-        DrawCircleV(c, 18, av);
-        textCentered(bot_->name.substr(0, 2), {c.x - 18, c.y - 18, 36, 36}, 18, WHITE, true);
-    } else if (bot_) {
+    if (bot_ && !isBot) {
         drawLevelBadge(c, 19, profile_.rating(), !profile_.calibrated());
     } else {
-        DrawCircleV(c, 17, side == chess::White ? Color{240, 240, 240, 255} : Color{30, 30, 34, 255});
-        DrawCircleLinesV(c, 17, t.border);
+        const auto type = isBot ? chess::typeOf(botPiece(bot_->rating)) : chess::King;
+        roundRect({c.x - 20, c.y - 20, 40, 40}, 6, side == chess::White ? t.dark : t.light);
+        pieces_.get(settings_.pieceSet).draw(chess::makePiece(side, type), {c.x - 17, c.y - 17, 34, 34});
     }
     const std::string& name = session_.playerName(side);
     text(name, {r.x + 50, r.y + 4}, 19, t.text, true);
@@ -1015,11 +1019,14 @@ void App::drawPlayerBar(Rectangle r, chess::Color side, const Position& shown) {
     const chess::Color opp = ~side;
     for (chess::PieceType pt : {chess::Pawn, chess::Knight, chess::Bishop, chess::Rook, chess::Queen}) {
         const int taken = std::max(0, initial[pt] - count[opp][pt]);
+        if (!taken) continue;
+        const Color backing = opp == chess::Black ? t.light : t.dark;
+        roundRect({x, r.y + 26, 11.0f * taken + 11, 22}, 4, backing);
         for (int k = 0; k < taken; ++k) {
-            set.draw(chess::makePiece(opp, pt), {x, r.y + 27, 20, 20});
+            set.draw(chess::makePiece(opp, pt), {x + 1, r.y + 27, 20, 20});
             x += 11;
         }
-        if (taken) x += 8;
+        x += 15;
     }
     const int diff = material[side] - material[opp];
     if (diff > 0) text("+" + std::to_string(diff), {x + 4, r.y + 28}, 15, t.sub, true);
@@ -1031,13 +1038,19 @@ void App::drawPlayerBar(Rectangle r, chess::Color side, const Position& shown) {
     Color bg = active ? t.clockActive : t.clock, fg = active ? t.clockActiveText : t.text;
     if (hasClock && secs < 20 && session_.clocksRunning() && active) bg = t.danger, fg = WHITE;
     if (!hasClock) fg = t.sub;
-    roundRect(cr, 8, bg);
+    roundRect(cr, 6, bg);
     textCentered(hasClock ? formatClock(secs) : "—", cr, 26, fg, true);
 }
 
 void App::drawStatusCard(Rectangle r) {
     const Theme& t = theme();
-    card(r);
+    DrawRectangleRec(r, t.panel);
+    if (dusk_.id && session_.viewingLatest() && !session_.over()) {
+        const float w = r.height * dusk_.width / dusk_.height;
+        const Rectangle art{r.x + r.width - w, r.y, w, r.height};
+        DrawTexturePro(dusk_, {0, 0, float(dusk_.width), float(dusk_.height)}, art, {}, 0, WHITE);
+        DrawRectangleGradientEx(art, t.panel, t.panel, fade(t.panel, 0), fade(t.panel, 0));
+    }
     std::string title, detail;
     Color titleColor = t.text;
     if (session_.over()) {
@@ -1080,7 +1093,7 @@ analysis::Grade App::liveGrade(int index) const {
 void App::drawMoveList(Rectangle r) {
     const Theme& t = theme();
     card(r);
-    text("Ходы", {r.x + 20, r.y + 14}, 16, t.sub);
+    text("Ходы", {r.x + 20, r.y + 11}, 19, t.text, true);
     const analysis::Grade hg = liveGrade(session_.viewPly() - 1);
     if (hg != analysis::Grade::None) {
         const std::string name = analysis::gradeName(hg);
@@ -1341,7 +1354,12 @@ void App::drawProfileOverview(float top) {
         text(lbl + " ›", {hit.x, y}, 16, hovered(hit) ? t.accent : t.text);
         drawProgressBar({hit.x, y + 26, hit.width, 8}, total ? float(done) / total : 0, done >= total ? t.good : t.accent);
         if (hovered(hit)) setHandCursor();
-        if (clicked(hit) && i == 0) lessonIdx_ = -1, screen_ = Screen::Lessons;
+        if (clicked(hit) && i == 0) {
+            lessonIdx_ = -1;
+            lessonLibrary_ = false;
+            pathSelection_ = -1;
+            screen_ = Screen::Lessons;
+        }
         if (clicked(hit) && i == 1) egIdx_ = -1, screen_ = Screen::Endgames;
     }
     text("Планов дня выполнено: " + std::to_string(profile_.counter("plans_done")), {prc.x + 20, prc.y + 142}, 14, t.sub);
@@ -1494,28 +1512,31 @@ void App::drawSettings() {
     const Theme& t = theme();
     const float W = (float)screenW(), H = (float)screenH();
     const float navW = 230;
+    DrawRectangleRec({0, 0, navW, H}, t.panel);
 
     if (button({M + 8, M + 4, 120, 42}, "‹ Назад", Style::Ghost) || (inputEnabled() && IsKeyPressed(KEY_ESCAPE)))
         screen_ = settingsReturn_;
-    text("Настройки", {M + 16, M + 64}, 30, t.text, true);
+    text("Настройки", {M, M + 64}, 28, t.text, true);
 
     struct TabItem {
         SettingsTab tab;
         const char* name;
+        int icon;
     };
-    const TabItem tabs[] = {{SettingsTab::Look, "Оформление"},
-                            {SettingsTab::Pieces, "Фигуры"},
-                            {SettingsTab::Game, "Игра"},
-                            {SettingsTab::Sound, "Звук"},
-                            {SettingsTab::About, "О программе"}};
+    const TabItem tabs[] = {{SettingsTab::Look, "Оформление", 0xe790},
+                            {SettingsTab::Pieces, "Фигуры", 0xe80a},
+                            {SettingsTab::Game, "Игра", 0xe7fc},
+                            {SettingsTab::Sound, "Звук", 0xe767},
+                            {SettingsTab::About, "О программе", 0xe946}};
     float y = M + 120;
     for (const TabItem& ti : tabs) {
-        const Rectangle r{M + 8, y, navW - 16, 46};
+        const Rectangle r{12, y, navW - 24, 46};
         const bool sel = tab_ == ti.tab;
-        if (sel) roundRect(r, 8, t.panel2);
-        else if (hovered(r)) roundRect(r, 8, fade(t.panel2, 0.5f)), setHandCursor();
-        if (sel) DrawRectangleRec({r.x, r.y + 10, 3, r.height - 20}, t.accent);
-        text(ti.name, {r.x + 18, r.y + 12}, 18, sel ? t.text : t.sub, sel);
+        if (sel) roundRect(r, 6, fade(t.accent, 0.15f));
+        else if (hovered(r)) roundRect(r, 6, t.panel2), setHandCursor();
+        const Color ink = sel ? t.accent : hovered(r) ? t.text : t.sub;
+        symbol(ti.icon, {r.x + 26, r.y + 23}, ink);
+        text(ti.name, {r.x + 51, r.y + 12}, 18, ink, sel);
         if (clicked(r)) tab_ = ti.tab;
         y += 52;
     }
@@ -1553,11 +1574,16 @@ void App::drawSettingsLook(Rectangle r) {
         for (int k = 0; k < 16; ++k)
             DrawRectangleRec({pv.x + 12 + (k % 4) * sq, pv.y + 12 + (k / 4) * sq, sq, sq},
                              (k % 4 + k / 4) % 2 ? th.dark : th.light);
+        auto& set = pieces_.get(settings_.pieceSet);
+        set.draw(chess::BKing, {pv.x + 12 + 2 * sq, pv.y + 12, sq, sq});
+        set.draw(chess::BPawn, {pv.x + 12 + 3 * sq, pv.y + 12 + sq, sq, sq});
+        set.draw(chess::WKnight, {pv.x + 12 + sq, pv.y + 12 + 2 * sq, sq, sq});
         const Rectangle side{pv.x + 12 + 4 * sq + 12, pv.y + 12, pv.width - (4 * sq + 36), 4 * sq};
         roundRect(side, 6, th.panel);
-        roundRect({side.x + 8, side.y + 10, side.width - 16, 10}, 4, th.panel2);
-        roundRect({side.x + 8, side.y + 28, (side.width - 16) * 0.6f, 10}, 4, th.panel2);
-        roundRect({side.x + 8, side.y + side.height - 30, side.width - 16, 22}, 5, th.accent);
+        textCentered("09:42", {side.x, side.y, side.width, 48}, 16, th.sub, true);
+        const Rectangle clock{side.x + 4, side.y + 56, side.width - 8, 44};
+        roundRect(clock, 4, th.clockActive);
+        textCentered("08:15", clock, 16, th.clockActiveText, true);
 
         text(th.name, {c.x + 16, c.y + 154}, 20, cur.text, true);
         textWrapped(th.desc, {c.x + 16, c.y + 184, c.width - 32, 50}, 15, cur.sub);
@@ -1571,10 +1597,9 @@ void App::drawSettingsLook(Rectangle r) {
     text("Цвет доски", {r.x, y}, 24, cur.text, true);
     y += 44;
     const auto& pals = boardPalettes();
-    const float pw = 170, ph = 56;
-    const int perRow = std::max(1, int((r.width + 12) / (pw + 12)));
+    const float pw = cw, ph = 64;
     for (size_t i = 0; i < pals.size(); ++i) {
-        const Rectangle c{r.x + (i % perRow) * (pw + 12), y + (i / perRow) * (ph + 12), pw, ph};
+        const Rectangle c{r.x + (i % 3) * (pw + gap), y + (i / 3) * (ph + 12), pw, ph};
         const bool sel = settings_.boardPalette == pals[i].id;
         const Theme& base = themeById(settings_.theme);
         const Color l = pals[i].id == "theme" ? base.light : pals[i].light;
@@ -1582,11 +1607,9 @@ void App::drawSettingsLook(Rectangle r) {
         roundRect(c, 10, cur.panel);
         if (sel) roundRectLines(c, 10, 2, cur.accent);
         if (hovered(c)) setHandCursor();
-        DrawRectangleRec({c.x + 12, c.y + 12, 16, 16}, l);
-        DrawRectangleRec({c.x + 28, c.y + 12, 16, 16}, d);
-        DrawRectangleRec({c.x + 12, c.y + 28, 16, 16}, d);
-        DrawRectangleRec({c.x + 28, c.y + 28, 16, 16}, l);
-        text(pals[i].name, {c.x + 56, c.y + 17}, 17, cur.text);
+        for (int k = 0; k < 4; ++k)
+            DrawRectangleRec({c.x + 16 + (k % 2) * 18, c.y + 14 + (k / 2) * 18, 18, 18}, k == 0 || k == 3 ? l : d);
+        text(pals[i].name, {c.x + 68, c.y + 21}, 17, cur.text, sel);
         if (clicked(c) && !sel) {
             settings_.boardPalette = pals[i].id;
             applySettings();
@@ -1681,7 +1704,7 @@ void App::drawSettingsSound(Rectangle r) {
     text("Набор звуков", {r.x, y}, 24, t.text, true);
     y += 44;
     const auto& packs = sound::packs();
-    const float cw = 210, ch = 78, gap = 12;
+    const float cw = 210, ch = r.height < 670 ? 68.0f : 78.0f, gap = 12;
     const int cols = std::max(1, int((r.width + gap) / (cw + gap)));
     for (size_t i = 0; i < packs.size(); ++i) {
         const Rectangle c{r.x + (i % cols) * (cw + gap), y + (i / cols) * (ch + gap), cw, ch};
@@ -1689,8 +1712,8 @@ void App::drawSettingsSound(Rectangle r) {
         roundRect(c, 10, hovered(c) && !sel ? mix(t.panel, t.text, 0.05f) : t.panel);
         if (sel) roundRectLines(c, 10, 2, t.accent);
         if (hovered(c)) setHandCursor();
-        text(packs[i].name, {c.x + 16, c.y + 14}, 19, t.text, true);
-        text(packs[i].desc, {c.x + 16, c.y + 44}, 14, t.sub);
+        text(packs[i].name, {c.x + 16, c.y + ch / 2 - 25}, 19, t.text, true);
+        text(packs[i].desc, {c.x + 16, c.y + ch / 2 + 5}, 14, t.sub);
         if (clicked(c)) {
             settings_.soundPack = packs[i].id;
             applySettings();

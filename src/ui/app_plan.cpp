@@ -118,6 +118,64 @@ void App::startPlanItem(const storage::PlanItem& item) {
     if (item.kind == "review") openLastReview(Screen::Plan);
 }
 
+void App::drawMenuPlan(Rectangle r) {
+    const Theme& t = theme();
+    const auto& plan = todayPlan();
+    const int count = int(plan.size());
+    if (!count) return;
+    const int done = int(std::count_if(plan.begin(), plan.end(), [](const auto& item) { return item.complete(); }));
+    const Rectangle header{r.x, r.y, r.width, 40};
+    text("План дня", {r.x, r.y}, 25, hovered(header) ? t.accent : t.text, true);
+    streakFlame({r.x + r.width, r.y + 4}, storage::liveStreak(profile_.streak(), storage::Profile::today()), 22);
+    if (hovered(header)) setHandCursor();
+    if (clicked(header)) screen_ = Screen::Plan;
+    const float segment = (r.width + 5) / count;
+    for (int i = 0; i < count; ++i)
+        roundRect({r.x + i * segment, r.y + 46, segment - 5, 5}, 2, plan[i].complete() ? t.good : t.border);
+    const float listH = r.height - 114;
+    const int rows = std::clamp(int(listH / 42), 1, count);
+    const float rowH = std::min(62.0f, listH / rows);
+    int start = 0;
+    while (start + rows < count && plan[start].complete()) ++start;
+    for (int i = start; i < start + rows; ++i) {
+        const auto& item = plan[i];
+        const Rectangle row{r.x, r.y + 62 + (i - start) * rowH, r.width, rowH};
+        const bool locked = item.needsPrev && i > 0 && !plan[i - 1].complete();
+        const bool hot = !locked && hovered(row);
+        const float cy = row.y + rowH / 2;
+        if (hot) {
+            roundRect(row, 6, t.panel2);
+            setHandCursor();
+        }
+        const Vector2 c{row.x + 14, cy};
+        if (item.complete()) {
+            DrawCircleV(c, 9, t.good);
+            checkMark(c, 9, t.bg);
+        } else DrawRing(c, 7, 9, 0, 360, 32, hot ? t.accent : t.sub);
+        std::string title = item.title;
+        if (measure(title, 16).x > row.width - 106) {
+            if (item.kind == "puzzles") title = std::to_string(item.target) + " задач по тактике";
+            if (item.kind == "lesson") title = "Пройти урок";
+            if (item.kind == "endgame") title = "Сыграть эндшпиль";
+            if (item.kind == "opening") title = "Повторить дебют";
+        }
+        const std::string time = std::to_string(item.minutes) + " мин";
+        text(title, {row.x + 34, cy - 10}, 16, item.complete() || locked ? t.sub : t.text);
+        text(time, {row.x + row.width - measure(time, 15).x - 6, cy - 9}, 15, t.sub);
+        if (hot && clicked(row)) {
+            if (item.complete()) screen_ = Screen::Plan;
+            else startPlanItem(item);
+            return;
+        }
+    }
+    const Rectangle footer{r.x, r.y + 70 + rows * rowH, r.width, 44};
+    if (hovered(footer)) setHandCursor();
+    text("Весь план  ›", {r.x, footer.y + 10}, 17, hovered(footer) ? t.text : t.accent, true);
+    const std::string score = std::to_string(done) + " из " + std::to_string(count);
+    text(score, {r.x + r.width - measure(score, 16).x, footer.y + 11}, 16, t.sub);
+    if (clicked(footer)) screen_ = Screen::Plan;
+}
+
 void App::drawPlan() {
     const Theme& t = theme();
     const float W = (float)screenW(), H = (float)screenH();

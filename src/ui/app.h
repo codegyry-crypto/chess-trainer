@@ -45,6 +45,8 @@ private:
     void frame();
 
     void drawMenu();
+    void drawMenuNav(float width);
+    void drawMenuPlan(Rectangle r);
     bool drawUpdateBanner(Rectangle r);
     void openPuzzles(PuzzleMode mode);
     bool pickPuzzle(training::Puzzle& out);
@@ -84,6 +86,7 @@ private:
     void lessonMove(chess::Move m);
     void drawLessons();
     void drawLessonList();
+    void drawLessonPath();
     const training::Lesson& lesson() const { return lessons_[lessonSec_].lessons[lessonIdx_]; }
     size_t lessonCount() const;
     const training::Endgame& endgame() const;
@@ -187,6 +190,7 @@ private:
     std::filesystem::path assetsDir_;
     Settings settings_;
     PieceLibrary pieces_;
+    Texture2D dusk_{};
     BoardView board_;
     GameSession session_;
     std::vector<std::string> credits_;
@@ -305,6 +309,13 @@ private:
     bool weakDirty_ = true, weakFailed_ = false;
     int lessonSec_ = 0, lessonIdx_ = -1, lessonStep_ = 0;
     float lessonScroll_ = 0;
+    Texture2D owl_{};
+    bool lessonLibrary_ = false;
+    float pathScroll_ = -1;
+    int pathSelection_ = -1, lessonResume_ = 1;
+    chess::Move lessonAttempt_ = chess::Move::none();
+    std::string lessonNotation_;
+    double lessonFeedback_ = 0;
 
     int egIdx_ = -1, egMistake_ = 0;
     GameSession eg_;

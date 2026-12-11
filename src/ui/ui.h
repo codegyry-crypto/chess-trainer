@@ -20,6 +20,7 @@ float screenH();
 Vector2 mouse();
 void beginScaled();
 void endScaled();
+void drawProgressBar(Rectangle r, float k, Color fill);
 void beginClip(Rectangle r);
 void endClip();
 
@@ -32,6 +33,7 @@ bool inputEnabled();
 void text(const std::string& s, Vector2 pos, float size, Color c, bool bold = false);
 Vector2 measure(const std::string& s, float size, bool bold = false);
 void textCentered(const std::string& s, Rectangle r, float size, Color c, bool bold = false);
+void symbol(int code, Vector2 center, Color color);
 float textWrapped(const std::string& s, Rectangle r, float size, Color c, bool bold = false, float lineGap = 1.35f);
 
 void roundRect(Rectangle r, float radius, Color c);

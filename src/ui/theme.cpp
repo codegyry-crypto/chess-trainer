@@ -5,19 +5,19 @@ namespace {
 std::vector<Theme> makeThemes() {
     std::vector<Theme> t;
     t.push_back({
-        "night", "Ночь", "Тёмно-синяя с мятным акцентом",
-        hex(0x101923), hex(0x192734), hex(0x233646), hex(0x354956),
-        hex(0xedf5f6), hex(0xa6bac8),
-        hex(0x63d9bd), hex(0x0b2826),
-        hex(0x5a4515), hex(0xf5d48a),
-        hex(0x233646), hex(0xd4f4ec), hex(0x101923),
-        hex(0x77df99), hex(0xff7775),
-        hex(0xdce9e4), hex(0x598589), hex(0xffd25c, 145), hex(0x30dcb5, 155),
+        "night", "Ночь", "Графит и лаванда",
+        hex(0x17161e), hex(0x21202b), hex(0x302e3e), hex(0x413e50),
+        hex(0xf6f3fb), hex(0xb7b2c8),
+        hex(0xc4adff), hex(0x24173f),
+        hex(0x493962), hex(0xe4d6ff),
+        hex(0x302e3e), hex(0xc4adff), hex(0x24173f),
+        hex(0x85e0b7), hex(0xff8e89),
+        hex(0xebe5f2), hex(0x9181ae), hex(0xffbf72, 185), hex(0xffcc88, 185),
     });
     t.push_back({
         "wood", "Дерево", "Светлая классика, как настоящая доска",
         hex(0xf3ebdd), hex(0xfffaf1), hex(0xefe2cc), hex(0xe0d0b4),
-        hex(0x3b2b1a), hex(0x8a7356),
+        hex(0x3b2b1a), hex(0x715b43),
         hex(0x7a4e2a), hex(0xffffff),
         hex(0xf6dd9a), hex(0x5e3d05),
         hex(0xe7d9c1), hex(0x3b2b1a), hex(0xfffaf1),

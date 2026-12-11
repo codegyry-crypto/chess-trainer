@@ -185,14 +185,15 @@ void App::setupShot(const std::string& screen) {
         }
     }
     if (screen == "lessons") {
-        for (const auto& l : lessons_[0].lessons) lessonsDone_.insert(l.id);
-        lessonsDone_.insert(lessons_[1].lessons[0].id);
+        for (int i = 0; i < 4; ++i) lessonsDone_.insert(lessons_[0].lessons[i].id);
         lessonIdx_ = -1;
         screen_ = Screen::Lessons;
     }
-    if (screen == "lesson" || screen == "lessondone") {
-        openLesson(1, 0);
+    if (screen == "lessonintro") openLesson(0, 4);
+    if (screen == "lesson" || screen == "lessondone" || screen == "lessonwrong") {
+        openLesson(0, 4);
         setLessonStep(1);
+        if (screen == "lessonwrong") lessonMove(run_.position().findLegal(chess::parseSquare("c5"), chess::parseSquare("e5")));
         if (screen == "lessondone")
             for (size_t i = 0; i < lesson().steps[1].solution.size(); i += 2) {
                 if (puzzleState_ == PuzzleState::Reply) run_.applyReply();

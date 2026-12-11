@@ -15,6 +15,7 @@ struct State {
     bool wantHand = false;
     Vector2 pressPos{-1, -1};
     std::map<int, Font> regular, bold;
+    Font symbols{};
     std::vector<int> codepoints;
     std::string toastText;
     double toastUntil = 0;
@@ -54,6 +55,12 @@ Font& fontFor(float size, bool bold) {
 
 void init() {
     State& s = S();
+    int icons[] = {0xe80f, 0xe734, 0xe7be, 0xe8f1, 0xe7c1, 0xe7b3, 0xe9d9, 0xe713, 0xe7e8,
+                   0xe790, 0xe80a, 0xe7fc, 0xe767, 0xe946};
+    if (FileExists("C:/Windows/Fonts/segmdl2.ttf")) {
+        s.symbols = LoadFontEx("C:/Windows/Fonts/segmdl2.ttf", 48, icons, int(std::size(icons)));
+        SetTextureFilter(s.symbols.texture, TEXTURE_FILTER_BILINEAR);
+    }
     for (int c = 32; c < 127; ++c) s.codepoints.push_back(c);
     for (int c = 0x400; c < 0x460; ++c) s.codepoints.push_back(c);
     for (int c : {0xA0, 0xAB, 0xBB, 0xB0, 0xB1, 0xB7, 0xD7, 0x2013, 0x2014, 0x2026, 0x2116, 0x2190, 0x2192,
@@ -63,6 +70,7 @@ void init() {
 
 void shutdown() {
     State& s = S();
+    if (s.symbols.texture.id) UnloadFont(s.symbols);
     for (auto* cache : {&s.regular, &s.bold})
         for (auto& [px, f] : *cache)
             if (f.texture.id != GetFontDefault().texture.id) UnloadFont(f);
@@ -124,6 +132,13 @@ void textCentered(const std::string& str, Rectangle r, float size, Color c, bool
     text(str, {r.x + (r.width - m.x) / 2, r.y + (r.height - m.y) / 2}, size, c, bold);
 }
 
+void symbol(int code, Vector2 center, Color color) {
+    const Font& f = S().symbols;
+    if (!f.texture.id) return;
+    const Rectangle src = GetGlyphAtlasRec(f, code);
+    DrawTexturePro(f.texture, src, {center.x - 10, center.y - 10, 20, 20}, {}, 0, color);
+}
+
 float textWrapped(const std::string& str, Rectangle r, float size, Color c, bool bold, float lineGap) {
     const float lineH = size * lineGap;
     float y = r.y;
@@ -152,6 +167,11 @@ float textWrapped(const std::string& str, Rectangle r, float size, Color c, bool
     addWord();
     if (!line.empty()) flush();
     return y - r.y;
+}
+
+void drawProgressBar(Rectangle r, float k, Color fill) {
+    roundRect(r, r.height / 2, mix(theme().bg, theme().text, 0.08f));
+    if (k > 0) roundRect({r.x, r.y, std::max(r.height, r.width * k), r.height}, r.height / 2, fill);
 }
 
 void roundRect(Rectangle r, float radius, Color c) {
@@ -206,7 +226,8 @@ bool button(Rectangle r, const std::string& label, Style style, bool enabled, fl
         bg = fade(bg, 0.5f);
         fg = t.sub;
     }
-    if (bg.a) roundRect(r, 8, bg);
+    if (bg.a) roundRect(r, 6, bg);
+    if (style == Style::Secondary && hot) roundRectLines(r, 6, 1, t.border);
     textCentered(label, r, fontSize, fg, style == Style::Primary);
     if (hot) setHandCursor();
     return enabled && clicked(r);
@@ -217,9 +238,9 @@ bool chip(Rectangle r, const std::string& label, bool selected, bool enabled, fl
     const bool hot = enabled && hovered(r);
     Color bg = selected ? fade(t.accent, 0.22f) : t.panel2;
     if (hot && !selected) bg = mix(bg, t.text, 0.08f);
-    roundRect(r, 8, bg);
-    if (selected) roundRectLines(r, 8, 2, t.accent);
-    textCentered(label, r, fontSize, enabled ? (selected ? t.text : t.text) : t.sub, selected);
+    roundRect(r, 6, bg);
+    if (selected) roundRectLines(r, 6, 1.5f, t.accent);
+    textCentered(label, r, fontSize, enabled ? t.text : t.sub, selected);
     if (hot) setHandCursor();
     return enabled && clicked(r);
 }

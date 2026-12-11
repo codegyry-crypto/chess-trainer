@@ -128,7 +128,9 @@ static bool legalFen(Position& p, const std::string& fen) {
 
 static void testLessons() {
     const auto sections = loadLessons(std::filesystem::path(CHESS_SOURCE_DIR) / "assets" / "lessons" / "lessons.txt");
-    CHECK(sections.size() == 12);
+    CHECK(sections.size() == 13);
+    CHECK(sections.front().lessons.size() == 10);
+    CHECK(sections.front().lessons[4].steps.size() == 11);
     std::unordered_set<std::string> ids;
     for (const auto& sec : sections) {
         CHECK(!sec.lessons.empty());
@@ -145,6 +147,14 @@ static void testLessons() {
                 PuzzleRun run;
                 if (st.solution.empty()) continue;
                 CHECK(run.start(parsePuzzle(l.id, st.fen, joinMoves(st.solution), 0, ""), false));
+                if (l.id == "start-take" && st.solution.front() == "c5f5") {
+                    const Move wrong = run.position().findLegal(parseSquare("c5"), parseSquare("e5"));
+                    CHECK(!wrong.isNone());
+                    CHECK(run.play(wrong) == PuzzleRun::Result::Wrong);
+                    run.position().makeMove(wrong);
+                    run.position().unmakeMove();
+                    CHECK(run.expected().from == parseSquare("c5") && run.expected().to == parseSquare("f5"));
+                }
                 PuzzleRun::Result r = PuzzleRun::Result::Continue;
                 for (size_t i = 0; i < st.solution.size(); i += 2) {
                     const Move m = run.expected();
@@ -158,6 +168,7 @@ static void testLessons() {
                     }
                 }
                 CHECK(r == PuzzleRun::Result::Solved);
+                if (l.id == "start-mate") CHECK(run.position().inCheck() && run.position().legalMoves().empty());
                 CHECK(!st.after.empty());
             }
             if (l.practiceFen.empty()) continue;
