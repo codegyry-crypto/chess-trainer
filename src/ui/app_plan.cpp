@@ -83,7 +83,7 @@ void App::checkAchievements() {
         if (profile_.unlock(id, day))
             for (const auto& a : storage::achievements())
                 if (id == a.id) {
-                    toast(std::string("Новое достижение: «") + a.title + "»");
+                    if (!settings_.animate) toast(std::string("Новое достижение: «") + a.title + "»");
                     fx::celebrate(fx::Kind::Achievement, {screenW() / 2, 150}, a.title);
                 }
 }

@@ -320,79 +320,99 @@ void App::frame() {
 void App::drawMenu() {
     const Theme& t = theme();
     const float W = (float)screenW(), H = (float)screenH();
-    const float left = 56, top = 56;
-    const float colW = std::min(600.0f, W * 0.5f - left);
+    const float gap = 14, top = 56;
+    const float width = std::min(W - 72, 1360.0f);
+    const float left = (W - width) / 2;
+    const float colW = (width - 48) / 2;
+    const float half = (colW - gap) / 2;
+    const float boardSize = std::floor(std::min(colW, H - top - 192) / 8) * 8;
+    const float rx = W - left - colW, rw = colW;
+    const float bottom = top + boardSize + 160;
+    const float playY = top + 94;
+    const float planY = playY + 110;
+    const float listY = planY + 108;
+    const float rowH = (bottom - 60 - listY) / 3;
+    auto& pieces = pieces_.get(settings_.pieceSet);
 
-    text("Шахматный тренер", {left, top}, 40, t.text, true);
-    if (!drawUpdateBanner({left, top + 48, colW, 44})) text("Играй, учись и поднимай рейтинг", {left, top + 54}, 19, t.sub);
+    text("Шахматный тренер", {left, top}, 36, t.text, true);
+    if (!drawUpdateBanner({left, top + 44, colW, 42}))
+        text("Выбери режим или реши задачу на доске", {left, top + 50}, 17, t.sub);
+
+    for (int i = 0; i < 2; ++i) {
+        const Rectangle r{left + i * (half + gap), playY, half, 96};
+        const bool hot = hovered(r);
+        const ::Color bg = i ? t.panel2 : t.accent;
+        const ::Color fg = i ? t.text : t.accentText;
+        roundRect(r, 14, hot ? mix(bg, fg, 0.09f) : bg);
+        const float size = half > 255 ? 76.0f : 56.0f;
+        pieces.draw(chess::makePiece(chess::White, i ? chess::King : chess::Knight),
+                    {r.x + half - size - 7, r.y + (r.height - size) / 2, size, size});
+        text(i ? "На рейтинг" : "Играть", {r.x + 18, r.y + 20}, 23, fg, true);
+        text(i ? "Подбор по Elo" : "С ботом или другом", {r.x + 18, r.y + 56}, 15, i ? t.sub : fg);
+        if (hot) setHandCursor();
+        if (clicked(r)) {
+            if (i) openRated();
+            else newGameOpen_ = true;
+        }
+    }
+
+    const Rectangle daily{left, planY, colW, 94};
+    const auto& plan = todayPlan();
+    int done = 0;
+    for (const auto& it : plan) done += it.complete();
+    const bool all = storage::planComplete(plan);
+    roundRect(daily, 12, hovered(daily) ? t.panel2 : t.panel);
+    text("План дня", {left + 18, planY + 12}, 20, t.text, true);
+    text(all ? "Всё выполнено!" : "Выполнено " + std::to_string(done) + " из " + std::to_string(plan.size()) +
+         " · около " + std::to_string(storage::planMinutes(plan)) + " мин", {left + 18, planY + 43}, 16, all ? t.good : t.sub);
+    streakFlame({left + colW - 20, planY + 20}, storage::liveStreak(profile_.streak(), storage::Profile::today()), 20);
+    drawProgressBar({left + 18, planY + 74, colW - 36, 6}, plan.empty() ? 0 : float(done) / plan.size(), all ? t.good : t.accent);
+    if (hovered(daily)) setHandCursor();
+    if (clicked(daily)) screen_ = Screen::Plan;
 
     struct Item {
         const char* title;
         const char* desc;
-        bool ready;
+        chess::PieceType piece;
+        Screen screen;
     };
     const Item items[] = {
-        {"Играть", "Тренировочная партия без рейтинга", true},  {"Уроки", "Курс от основ до эндшпиля", true},
-        {"Задачи", "Тактика и твои ошибки", true},     {"Эндшпили", "Доиграй позицию против Stockfish", true},
-        {"Анализ", "Разбор партий Stockfish'ом", true},     {"Дебюты", "Репертуар с повторением", true},
-        {"Видение доски", "Клетки и ходы фигур на время", true}, {"План дня", "Тренировка на сегодня", true},
+        {"Задачи", "Тактика и ошибки", chess::Knight, Screen::Puzzles},
+        {"Уроки", "Пошаговый курс", chess::Pawn, Screen::Lessons},
+        {"Дебюты", "Повторение вариантов", chess::Bishop, Screen::Openings},
+        {"Эндшпили", "Игра со Stockfish", chess::King, Screen::Endgames},
+        {"Анализ", "Разбор партии", chess::Queen, Screen::Analysis},
+        {"Видение доски", "Ходы на время", chess::Rook, Screen::Vision},
     };
-    const float gap = 14, cardW = (colW - gap) / 2, cardH = 104;
-    float y = top + 120;
-    for (int i = 0; i < 8; ++i) {
-        const Rectangle r{left + (i % 2) * (cardW + gap), y + (i / 2) * (cardH + gap), cardW, cardH};
-        const bool hot = items[i].ready && hovered(r);
-        roundRect(r, 12, hot ? mix(t.panel, t.text, 0.06f) : t.panel);
-        if (i == 0) roundRectLines(r, 12, 2, t.accent);
-        text(items[i].title, {r.x + 20, r.y + 22}, 23, items[i].ready ? t.text : t.sub, true);
-        if (i == 7) {
-            const auto& plan = todayPlan();
-            int done = 0;
-            for (const auto& it : plan) done += it.complete();
-            const int streak = storage::liveStreak(profile_.streak(), storage::Profile::today());
-            const bool all = storage::planComplete(plan);
-            text(all ? "Всё выполнено!"
-                     : "Выполнено " + std::to_string(done) + " из " + std::to_string(plan.size()) + " · ~" +
-                           std::to_string(storage::planMinutes(plan)) + " мин",
-                 {r.x + 20, r.y + 58}, 16, all ? t.good : t.sub);
-            drawProgressBar({r.x + 20, r.y + 86, r.width - 40, 6}, plan.empty() ? 0 : float(done) / plan.size(),
-                            all ? t.good : t.accent);
-            streakFlame({r.x + r.width - 20, r.y + 22}, streak, 20);
-        } else {
-            text(items[i].desc, {r.x + 20, r.y + 58}, 16, t.sub);
+    for (int i = 0; i < 6; ++i) {
+        const auto& item = items[i];
+        const Rectangle r{left + (i % 2) * (half + gap), listY + (i / 2) * rowH, half, rowH};
+        const float cy = r.y + rowH / 2;
+        if (hovered(r)) {
+            roundRect(r, 10, t.panel2);
+            setHandCursor();
         }
-        if (!items[i].ready) badge({r.x + r.width - 70, r.y + 18}, "скоро", t.panel2, t.sub, 13);
-        if (hot) setHandCursor();
-        if (items[i].ready && clicked(r) && i == 0) newGameOpen_ = true;
-        if (items[i].ready && clicked(r) && i == 1) {
-            lessonIdx_ = -1;
-            screen_ = Screen::Lessons;
+        if (i < 4) DrawRectangleRec({r.x, r.y + rowH - 1, half, 1}, t.border);
+        pieces.draw(chess::makePiece(chess::White, item.piece), {r.x + 8, cy - 18, 36, 36});
+        text(item.title, {r.x + 54, cy - 23}, 19, t.text, true);
+        text(item.desc, {r.x + 54, cy + 5}, 15, t.sub);
+        if (!clicked(r)) continue;
+        switch (item.screen) {
+        case Screen::Puzzles: openPuzzles(PuzzleMode::Rated); break;
+        case Screen::Lessons: lessonIdx_ = -1; screen_ = item.screen; break;
+        case Screen::Openings: opRep_ = -1; screen_ = item.screen; break;
+        case Screen::Endgames: egIdx_ = -1; screen_ = item.screen; break;
+        case Screen::Analysis: openLastReview(Screen::Menu); break;
+        case Screen::Vision: openVision(training::VisionMode::Square); break;
+        default: break;
         }
-        if (items[i].ready && clicked(r) && i == 2) openPuzzles(PuzzleMode::Rated);
-        if (items[i].ready && clicked(r) && i == 3) {
-            egIdx_ = -1;
-            screen_ = Screen::Endgames;
-        }
-        if (items[i].ready && clicked(r) && i == 4) openLastReview(Screen::Menu);
-        if (items[i].ready && clicked(r) && i == 5) {
-            opRep_ = -1;
-            screen_ = Screen::Openings;
-        }
-        if (items[i].ready && clicked(r) && i == 6) openVision(training::VisionMode::Square);
-        if (items[i].ready && clicked(r) && i == 7) screen_ = Screen::Plan;
     }
-    y += 4 * (cardH + gap) + 10;
-    if (button({left, y, 240, 46}, "Рейтинговая игра", Style::Primary, true, 18)) openRated();
-    if (button({left + 252, y, 160, 46}, "Настройки")) {
+    if (button({left, bottom - 44, 160, 44}, "Настройки")) {
         settingsReturn_ = Screen::Menu;
         screen_ = Screen::Settings;
     }
-    if (button({left + 424, y, 110, 46}, "Выход", Style::Ghost)) quit_ = true;
-    text("Соперника подбирает система, партия идёт в рейтинг", {left, y + 56}, 14, t.sub);
+    if (button({left + colW - 96, bottom - 44, 96, 44}, "Выход", Style::Ghost)) quit_ = true;
 
-    const float rx = left + colW + 56;
-    const float rw = W - rx - 56;
-    const float boardSize = std::floor(std::min(rw, H - top - 56 - 110 - 56) / 8) * 8;
     if (boardSize >= 200) {
         if (!menuPuzzle_ && puzzles_.empty() && puzzlesLoading_.valid() &&
             puzzlesLoading_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
@@ -436,8 +456,8 @@ void App::drawMenu() {
         drawLevelBadge({pr.x + 44, pr.y + 42}, 28, elo, cal);
         if (cal) {
             text("Калибровка", {pr.x + 86, pr.y + 14}, 19, t.text, true);
-            text("Калибровка " + std::to_string(profile_.calibrationPlayed()) + " из " +
-                     std::to_string(rating::CalibrationGames) + " — играй рейтинговые партии",
+            text("Партий сыграно " + std::to_string(profile_.calibrationPlayed()) + " из " +
+                     std::to_string(rating::CalibrationGames),
                  {pr.x + 86, pr.y + 44}, 15, t.sub);
         } else {
             const rating::Level& L = rating::levelFor(elo);
@@ -1269,7 +1289,7 @@ void App::drawProfileOverview(float top) {
     const float tx = lc.x + 186;
     if (cal) {
         text("Калибровка", {tx, lc.y + 30}, 28, t.text, true);
-        text("Калибровка " + std::to_string(profile_.calibrationPlayed()) + " из " +
+        text("Партий сыграно " + std::to_string(profile_.calibrationPlayed()) + " из " +
                  std::to_string(rating::CalibrationGames),
              {tx, lc.y + 74}, 17, t.sub);
         drawProgressBar({tx, lc.y + 112, lc.width - (tx - lc.x) - 24, 10},

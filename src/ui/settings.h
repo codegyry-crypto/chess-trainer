@@ -24,7 +24,7 @@ struct Settings {
     bool liveGrades = true;
     bool checkUpdates = true;
     bool uiSounds = true;
-    std::string soundPack = "marble";
+    std::string soundPack = "sfx";
     float volume = 0.7f;
 
     void load();

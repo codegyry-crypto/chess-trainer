@@ -11,8 +11,6 @@ using namespace chess;
 namespace {
 constexpr PieceType PromoOrder[4] = {Queen, Knight, Rook, Bishop};
 
-float easeOut(float t) { return 1 - (1 - t) * (1 - t) * (1 - t); }
-
 }
 
 Rectangle BoardView::squareRect(int sq) const {
@@ -77,7 +75,8 @@ void BoardView::animate(const Position& before, Move m) {
         anims_.push_back({before.at(m.from), m.from, castleKingTo(m)});
         anims_.push_back({before.at(before.castleRook(m)), before.castleRook(m), castleRookTo(m)});
     } else {
-        anims_.push_back({before.at(m.from), m.from, m.to});
+        const int sq = m.isEnPassant() ? makeSquare(fileOf(m.to), rankOf(m.from)) : m.to;
+        anims_.push_back({before.at(m.from), m.from, m.to, before.at(sq), sq});
     }
     animStart_ = GetTime();
 }
@@ -112,7 +111,8 @@ Move BoardView::update(Rectangle r, Position& pos, bool interactive, PieceSet& s
     const Vector2 mouse = ui::mouse();
     const int hoverSq = squareAt(mouse);
     const bool input = interactive && inputEnabled();
-    const bool animating = opt.animate && !anims_.empty() && GetTime() - animStart_ < AnimTime;
+    const float progress = float((GetTime() - animStart_) / AnimTime);
+    const bool animating = opt.animate && !anims_.empty() && progress < 1;
     if (!animating) anims_.clear();
     if (!interactive) {
         selected_ = -1;
@@ -216,7 +216,7 @@ Move BoardView::update(Rectangle r, Position& pos, bool interactive, PieceSet& s
     const Move last = pos.lastMove();
     if (opt.lastMove && !last.isNone()) {
         const ::Color hl = opt.lastMoveTint.a ? opt.lastMoveTint : t.lastMove;
-        DrawRectangleRec(squareRect(last.from), hl);
+        DrawRectangleRec(squareRect(last.from), fade(hl, 0.72f));
         DrawRectangleRec(squareRect(last.to), hl);
     }
     if (selected_ >= 0) DrawRectangleRec(squareRect(selected_), t.selected);
@@ -257,23 +257,32 @@ Move BoardView::update(Rectangle r, Position& pos, bool interactive, PieceSet& s
     }
 
     if (opt.legalMoves && selected_ >= 0 && interactive) {
-        const ::Color dot{20, 85, 30, 110};
+        const ::Color dot{13, 30, 40, 115};
+        bool marked[64]{};
         for (const Move& m : legal_) {
-            if (m.from != selected_) continue;
+            if (m.from != selected_ || marked[m.to]) continue;
+            marked[m.to] = true;
             const Vector2 c = squareCenter(m.to);
-            if (pos.at(m.to) != NoPiece) DrawRing(c, cell_ * 0.40f, cell_ * 0.49f, 0, 360, 48, dot);
-            else DrawCircleV(c, cell_ * 0.15f, dot);
+            const bool hot = input && hoverSq == m.to;
+            if (hot) DrawRectangleRec(squareRect(m.to), fade(hex(0xffffff), 0.24f));
+            if (m.isCapture() || pos.at(m.to) != NoPiece)
+                DrawRing(c, cell_ * (hot ? 0.39f : 0.43f), cell_ * 0.49f, 0, 360, 48, dot);
+            else DrawCircleV(c, cell_ * (hot ? 0.19f : 0.135f), dot);
         }
-        if (showDrag && hoverSq >= 0 && isTarget(selected_, hoverSq))
-            DrawRectangleRec(squareRect(hoverSq), ::Color{255, 255, 255, 55});
     }
 
     if (animating && !opt.hidePieces) {
-        const float k = easeOut(float((GetTime() - animStart_) / AnimTime));
+        const float k = progress * progress * (3 - 2 * progress);
+        const float lift = cell_ * 0.1f * 4 * k * (1 - k);
         for (const Anim& a : anims_) {
             const Rectangle f = squareRect(a.from), to = squareRect(a.to);
             const Piece shown = pos.at(a.to) != NoPiece ? pos.at(a.to) : a.piece;
-            set.draw(shown, {f.x + (to.x - f.x) * k, f.y + (to.y - f.y) * k, cell_, cell_});
+            if (a.captured != NoPiece)
+                set.draw(a.captured, squareRect(a.captureSq), fade(hex(0xffffff), std::min(1.0f, (1 - k) * 2)));
+            const float x = f.x + (to.x - f.x) * k, y = f.y + (to.y - f.y) * k;
+            if (a.from != a.to)
+                set.draw(shown, {x, y + lift / 2, cell_, cell_}, fade(hex(0x000000), 0.22f));
+            set.draw(shown, {x, y - (a.from == a.to ? 0 : lift), cell_, cell_});
         }
     }
 
@@ -285,6 +294,7 @@ Move BoardView::update(Rectangle r, Position& pos, bool interactive, PieceSet& s
 
     if (showDrag && !opt.hidePieces) {
         const float s = cell_ * 1.08f;
+        set.draw(pos.at(selected_), {mouse.x - s / 2, mouse.y - s * 0.41f, s, s}, fade(hex(0x000000), 0.24f));
         set.draw(pos.at(selected_), {mouse.x - s / 2, mouse.y - s / 2, s, s});
     }
 

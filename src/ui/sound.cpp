@@ -11,13 +11,13 @@ namespace fs = std::filesystem;
 
 namespace {
 const Pack KnownPacks[] = {
-    {"marble", "Мрамор", "Звонкий стук каменных фигур"},
-    {"wood", "Дерево", "Настоящие фигуры на деревянной доске"},
-    {"sfx", "Эффекты", "Мягкие игровые эффекты"},
+    {"sfx", "Lichess SFX", "Эффекты от Enigmahack"},
+    {"marble", "Мрамор", "Стук каменных фигур"},
+    {"wood", "Дерево", "Деревянная доска"},
     {"piano", "Пианино", "Каждый ход — нота"},
-    {"futuristic", "Футуризм", "Электронные, космические"},
-    {"nes", "Ретро", "8-бит, как в старых приставках"},
-    {"lisp", "Необычный", "Странный и смешной набор"},
+    {"futuristic", "Футуризм", "Электронные звуки"},
+    {"nes", "Ретро", "8-битная приставка"},
+    {"lisp", "Необычный", "Шуточные звуки"},
 };
 
 const char* fileFor(Id id) {
@@ -124,7 +124,7 @@ void setPack(const std::string& id) {
     std::string use = id;
     if (!fs::exists(s.dir / use / "Move.ogg")) use = s.packs.empty() ? "" : s.packs.front().id;
     unloadMap(s.game);
-    s.pack = id;
+    s.pack = use;
     if (use.empty()) return;
     for (Id g : {Id::Move, Id::Capture, Id::Check, Id::GameStart, Id::Checkmate, Id::Draw, Id::LowTime, Id::Illegal}) {
         s.game[g] = loadFile(s.dir / use / (std::string(fileFor(g)) + ".ogg"));
@@ -147,7 +147,7 @@ void play(Id id) {
         return;
     }
     SetSoundVolume(it->second, isUi(id) ? s.volume * 0.5f : s.volume);
-    const bool vary = id == Id::Move || id == Id::Capture || id == Id::Check || id == Id::Click;
+    const bool vary = id == Id::Click || (s.pack != "sfx" && (id == Id::Move || id == Id::Capture || id == Id::Check));
     SetSoundPitch(it->second, vary ? 1.0f + GetRandomValue(-45, 45) / 1000.0f : 1.0f);
     PlaySound(it->second);
 }

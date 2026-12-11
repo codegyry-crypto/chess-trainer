@@ -5,14 +5,14 @@ namespace {
 std::vector<Theme> makeThemes() {
     std::vector<Theme> t;
     t.push_back({
-        "night", "Ночь", "Тёмная, сине-серая. Глаза не устают",
-        hex(0x161a22), hex(0x1f2430), hex(0x2a3140), hex(0x323a4b),
-        hex(0xe6e8ee), hex(0x8b93a7),
-        hex(0x3d7bd9), hex(0xffffff),
+        "night", "Ночь", "Тёмно-синяя с мятным акцентом",
+        hex(0x101923), hex(0x192734), hex(0x233646), hex(0x354956),
+        hex(0xedf5f6), hex(0xa6bac8),
+        hex(0x63d9bd), hex(0x0b2826),
         hex(0x5a4515), hex(0xf5d48a),
-        hex(0x2a3140), hex(0xe6e8ee), hex(0x161a22),
-        hex(0x4fc28a), hex(0xe5534b),
-        hex(0xc9d3e3), hex(0x5b7299), hex(0xf0c850, 110), hex(0x3d7bd9, 140),
+        hex(0x233646), hex(0xd4f4ec), hex(0x101923),
+        hex(0x77df99), hex(0xff7775),
+        hex(0xdce9e4), hex(0x598589), hex(0xffd25c, 145), hex(0x30dcb5, 155),
     });
     t.push_back({
         "wood", "Дерево", "Светлая классика, как настоящая доска",

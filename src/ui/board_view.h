@@ -38,6 +38,8 @@ private:
     struct Anim {
         chess::Piece piece;
         int from, to;
+        chess::Piece captured = chess::NoPiece;
+        int captureSq = -1;
     };
 
     int squareAt(Vector2 p) const;

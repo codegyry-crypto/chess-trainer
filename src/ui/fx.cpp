@@ -50,18 +50,23 @@ void draw() {
         const float grow = 1 + 2.7f * (in - 1) * (in - 1) * (in - 1) + 1.7f * (in - 1) * (in - 1);
         const float out = std::clamp((Life - a) / 0.35f, 0.0f, 1.0f);
         const float r = (p.kind == Kind::Achievement ? 30.0f : 24.0f) * grow * out;
-        const Vector2 c{p.at.x, p.at.y - 34 * std::sqrt(a)};
+        const Vector2 c{p.at.x, std::max(40.0f, p.at.y - 34 * std::sqrt(a))};
         const Color col = p.kind == Kind::Streak ? Color{255, 122, 26, 255}
                           : p.kind == Kind::Achievement ? Color{240, 184, 40, 255}
                                                         : ui::gradeColor(iconOf(p.kind));
         if (a < 0.7f) {
             const float k = a / 0.7f;
-            DrawRing(c, r + 60 * k - 3, r + 60 * k, 0, 360, 48, ui::fade(col, 0.8f * (1 - k)));
+            const float burst = k * (2 - k);
+            const float radius = 4 + r + 60 * burst;
+            DrawRing(c, radius - 3 * (1 - k), radius, 0, 360, 48, ui::fade(col, 0.8f * (1 - k)));
             if (p.kind != Kind::Solved)
                 for (int i = 0; i < 8; ++i) {
                     const float ang = i * PI / 4 + 0.3f;
-                    const float d = r + 14 + 46 * k;
-                    DrawCircleV({c.x + std::cos(ang) * d, c.y + std::sin(ang) * d}, 4 * (1 - k), col);
+                    const float d = r + 10 + (i % 2 ? 44 : 68) * burst;
+                    const Vector2 tip{c.x + std::cos(ang) * d, c.y + std::sin(ang) * d + 22 * k * k};
+                    const float len = 14 * (1 - k);
+                    DrawLineEx({tip.x - std::cos(ang) * len, tip.y - std::sin(ang) * len}, tip,
+                               3 * (1 - k), ui::fade(col, 1 - k));
                 }
         }
         if (r < 1) continue;
@@ -86,7 +91,8 @@ void draw() {
         }
         if (p.label.empty()) continue;
         const Vector2 m = ui::measure(p.label, 17, true);
-        const Rectangle box{c.x - m.x / 2 - 14, c.y + r + 8, m.x + 28, 34};
+        const float x = std::clamp(c.x - m.x / 2 - 14, 8.0f, ui::screenW() - m.x - 36);
+        const Rectangle box{x, std::min(c.y + r + 8, ui::screenH() - 42), m.x + 28, 34};
         ui::roundRect(box, 17, ui::fade(ui::theme().panel2, 0.95f * out));
         ui::roundRectLines(box, 17, 2, ui::fade(col, out));
         ui::textCentered(p.label, box, 17, ui::fade(ui::theme().text, out), true);
