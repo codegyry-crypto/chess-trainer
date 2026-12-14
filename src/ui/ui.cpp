@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <tuple>
 #include <vector>
 
 namespace ui {
@@ -14,7 +15,12 @@ struct State {
     bool inputEnabled = true;
     bool wantHand = false;
     Vector2 pressPos{-1, -1};
-    std::map<int, Font> regular, bold;
+    std::map<int, Font> regular, bold, display;
+    bool animate = true;
+    struct Tween { float value; unsigned lastDraw; };
+    unsigned frame = 0;
+    using Key = std::tuple<int, int, std::string>;
+    std::map<Key, Tween> tweens;
     Font symbols{};
     std::vector<int> codepoints;
     std::string toastText;
@@ -33,15 +39,16 @@ float dpiScale() {
     return k > 0.5f ? k : 1.0f;
 }
 
-Font& fontFor(float size, bool bold) {
+Font& fontFor(float size, bool bold, bool display = false) {
     State& s = S();
     const int px = std::max(8, (int)std::lround(size * dpiScale()));
-    auto& cache = bold ? s.bold : s.regular;
+    auto& cache = display ? s.display : bold ? s.bold : s.regular;
     auto it = cache.find(px);
     if (it != cache.end()) return it->second;
 
     Font f{};
-    const char* path = bold ? BoldPath : RegularPath;
+    const char* path = display && FileExists("C:/Windows/Fonts/georgia.ttf") ? "C:/Windows/Fonts/georgia.ttf"
+                                                                           : bold ? BoldPath : RegularPath;
     if (FileExists(path)) {
         f = LoadFontEx(path, px, s.codepoints.data(), (int)s.codepoints.size());
         SetTextureFilter(f.texture, TEXTURE_FILTER_BILINEAR);
@@ -55,7 +62,7 @@ Font& fontFor(float size, bool bold) {
 
 void init() {
     State& s = S();
-    int icons[] = {0xe80f, 0xe734, 0xe7be, 0xe8f1, 0xe7c1, 0xe7b3, 0xe9d9, 0xe713, 0xe7e8,
+    int icons[] = {0xe823, 0xe80f, 0xe734, 0xe7be, 0xe8f1, 0xe7c1, 0xe7b3, 0xe9d9, 0xe713, 0xe7e8,
                    0xe790, 0xe80a, 0xe7fc, 0xe767, 0xe946};
     if (FileExists("C:/Windows/Fonts/segmdl2.ttf")) {
         s.symbols = LoadFontEx("C:/Windows/Fonts/segmdl2.ttf", 48, icons, int(std::size(icons)));
@@ -71,9 +78,11 @@ void init() {
 void shutdown() {
     State& s = S();
     if (s.symbols.texture.id) UnloadFont(s.symbols);
-    for (auto* cache : {&s.regular, &s.bold})
+    for (auto* cache : {&s.regular, &s.bold, &s.display})
         for (auto& [px, f] : *cache)
             if (f.texture.id != GetFontDefault().texture.id) UnloadFont(f);
+    s.display.clear();
+    s.tweens.clear();
     s.regular.clear();
     s.bold.clear();
 }
@@ -81,14 +90,59 @@ void shutdown() {
 void setTheme(const Theme& t) { S().theme = t; }
 const Theme& theme() { return S().theme; }
 
+void setMotion(bool enabled) {
+    S().animate = enabled;
+    if (!enabled) S().tweens.clear();
+}
+bool motion() { return S().animate; }
+
+float approach(Rectangle r, const std::string& id, float target, float speed) {
+    State& s = S();
+    if (!s.animate) return target;
+    auto& tw = s.tweens.try_emplace(State::Key{int(r.x), int(r.y), id}, State::Tween{target, s.frame}).first->second;
+    if (tw.lastDraw != s.frame) {
+        tw.value += (target - tw.value) * (1 - std::exp(-speed * std::clamp(GetFrameTime(), 0.0f, 0.1f)));
+        if (std::abs(tw.value - target) < 0.002f) tw.value = target;
+        tw.lastDraw = s.frame;
+    }
+    return tw.value;
+}
+
+void backdrop() {
+    const Theme& t = theme();
+    const float w = screenW(), h = screenH();
+    const Color sky = mix(t.bg, t.good, t.id == "wood" ? 0.033f : 0.065f);
+    DrawRectangleGradientEx({0, 0, w, h}, sky, t.bg, t.bg, mix(t.bg, t.accent, 0.035f));
+}
+
+void heading(const std::string& str, Vector2 pos, float size, Color ink) {
+    const float k = dpiScale();
+    DrawTextEx(fontFor(size, true, true), str.c_str(), {std::round(pos.x*k)/k, std::round(pos.y*k)/k},
+               std::round(size*k)/k, 0, ink);
+}
+
+std::string fitLabel(std::string str, float width, float size, bool bold) {
+    if (measure(str, size, bold).x <= width) return str;
+    while (!str.empty()) {
+        size_t cut = str.size() - 1;
+        while (cut && (static_cast<unsigned char>(str[cut]) & 0xc0) == 0x80) --cut;
+        str.resize(cut);
+        if (measure(str + "…", size, bold).x <= width) return str + "…";
+    }
+    return {};
+}
+
 void beginFrame() {
     State& s = S();
+    ++s.frame;
     s.wantHand = false;
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) s.pressPos = mouse();
 }
 
 void endFrame() {
-    SetMouseCursor(S().wantHand ? MOUSE_CURSOR_POINTING_HAND : MOUSE_CURSOR_DEFAULT);
+    State& s = S();
+    std::erase_if(s.tweens, [&](const auto& pair) { return pair.second.lastDraw != s.frame; });
+    if (!IsWindowHidden()) SetMouseCursor(S().wantHand ? MOUSE_CURSOR_POINTING_HAND : MOUSE_CURSOR_DEFAULT);
 }
 
 void setInputEnabled(bool on) { S().inputEnabled = on; }
@@ -99,6 +153,7 @@ float scale() { return dpiScale(); }
 float screenW() { return GetScreenWidth() / dpiScale(); }
 float screenH() { return GetScreenHeight() / dpiScale(); }
 Vector2 mouse() {
+    if (IsWindowHidden()) return {-100, -100};
     const Vector2 m = GetMousePosition();
     return {m.x / dpiScale(), m.y / dpiScale()};
 }
@@ -186,7 +241,12 @@ void roundRectLines(Rectangle r, float radius, float thick, Color c) {
     DrawRectangleRoundedLinesEx(r, std::min(1.0f, 2 * radius / m), 8, thick, c);
 }
 
-void card(Rectangle r, float radius) { roundRect(r, radius, theme().panel); }
+void card(Rectangle r, float radius) {
+    const Theme& t = theme();
+    roundRect({r.x, r.y + 3, r.width, r.height}, radius, fade(BLACK, t.id == "wood" ? 0.035f : 0.11f));
+    roundRect(r, radius, t.panel);
+    roundRectLines(r, radius, 1, fade(t.border, 0.64f));
+}
 
 bool hovered(Rectangle r) {
     return S().inputEnabled && CheckCollisionPointRec(mouse(), r);
@@ -206,29 +266,30 @@ bool button(Rectangle r, const std::string& label, Style style, bool enabled, fl
     const Theme& t = theme();
     const bool hot = enabled && hovered(r);
     const bool down = hot && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
-    Color bg{}, fg = t.text;
-    switch (style) {
-    case Style::Primary:
-        bg = t.accent;
-        fg = t.accentText;
-        if (hot) bg = mix(bg, WHITE, 0.12f);
-        break;
-    case Style::Secondary:
-        bg = t.panel2;
-        if (hot) bg = mix(bg, t.text, 0.08f);
-        break;
-    case Style::Ghost:
-        bg = hot ? t.panel2 : Color{0, 0, 0, 0};
-        break;
-    }
-    if (down) bg = mix(bg, BLACK, 0.12f);
+    const float h = approach(r, label, hot ? 1.0f : 0.0f);
+    const float press = approach(r, "press:" + label, down ? 1.0f : 0.0f, 32);
+    const bool primary = style == Style::Primary;
+    const bool ghost = style == Style::Ghost;
+    Color bg = primary ? t.accent : t.panel2;
+    Color fg = primary ? t.accentText : t.text;
+    bg = mix(bg, primary ? t.accentText : t.accent, 0.085f * h);
+    bg = mix(bg, BLACK, 0.10f * press);
+    if (ghost) bg = fade(bg, h);
     if (!enabled) {
-        bg = fade(bg, 0.5f);
+        bg = fade(bg, 0.45f);
         fg = t.sub;
     }
-    if (bg.a) roundRect(r, 6, bg);
-    if (style == Style::Secondary && hot) roundRectLines(r, 6, 1, t.border);
-    textCentered(label, r, fontSize, fg, style == Style::Primary);
+    const float radius = std::min(r.height * 0.25f, 11.0f);
+    Rectangle paint = r;
+    paint.y += press * 1.4f - h * 0.9f;
+    if (enabled && primary)
+        roundRect({r.x, r.y + 2.5f, r.width, r.height}, radius, fade(t.accent, 0.20f + 0.16f*h));
+    if (bg.a) roundRect(paint, radius, bg);
+    if (!ghost && !primary && enabled)
+        roundRectLines(paint, radius, 1, mix(t.border, t.accent, h * 0.65f));
+    if (enabled && primary)
+        roundRectLines(paint, radius, 1, fade(WHITE, 0.12f + h * 0.18f));
+    textCentered(fitLabel(label, r.width - 10, fontSize, primary), paint, fontSize, fg, primary);
     if (hot) setHandCursor();
     return enabled && clicked(r);
 }
@@ -236,11 +297,12 @@ bool button(Rectangle r, const std::string& label, Style style, bool enabled, fl
 bool chip(Rectangle r, const std::string& label, bool selected, bool enabled, float fontSize) {
     const Theme& t = theme();
     const bool hot = enabled && hovered(r);
-    Color bg = selected ? fade(t.accent, 0.22f) : t.panel2;
-    if (hot && !selected) bg = mix(bg, t.text, 0.08f);
-    roundRect(r, 6, bg);
-    if (selected) roundRectLines(r, 6, 1.5f, t.accent);
-    textCentered(label, r, fontSize, enabled ? t.text : t.sub, selected);
+    const float h = approach(r, label, selected ? 1.0f : hot ? 0.33f : 0.0f);
+    roundRect(r, 10, mix(t.panel2, t.accent, 0.15f * h));
+    roundRectLines(r, 10, 1, mix(t.border, t.accent, h));
+    const Color ink = enabled ? selected ? t.accent : t.text : t.sub;
+    if (measure(label, fontSize, selected).x > r.width - 8) fontSize = std::max(12.0f, fontSize - 1);
+    textCentered(fitLabel(label, r.width - 8, fontSize, selected), r, fontSize, ink, selected);
     if (hot) setHandCursor();
     return enabled && clicked(r);
 }
@@ -248,15 +310,14 @@ bool chip(Rectangle r, const std::string& label, bool selected, bool enabled, fl
 bool toggle(Rectangle r, const std::string& label, bool& value) {
     const Theme& t = theme();
     const bool hot = hovered(r);
-    if (hot) {
-        roundRect(r, 8, fade(t.panel2, 0.6f));
-        setHandCursor();
-    }
-    text(label, {r.x + 12, r.y + (r.height - 20) / 2}, 17, t.text);
+    const float amount = approach(r, "sw:" + label, value ? 1.0f : 0.0f, 21);
+    const float light = approach(r, label, hot ? 1.0f : 0.0f);
+    roundRect(r, 10, fade(t.panel2, light * 0.65f));
+    if (hot) setHandCursor();
+    text(fitLabel(label, r.width - 72, 17), {r.x + 12, r.y + (r.height - 20) / 2}, 17, t.text);
     const Rectangle sw{r.x + r.width - 56, r.y + (r.height - 26) / 2, 44, 26};
-    roundRect(sw, 13, value ? t.accent : t.panel2);
-    const float knobX = value ? sw.x + sw.width - 13 : sw.x + 13;
-    DrawCircleV({knobX, sw.y + 13}, 9, value ? t.accentText : t.sub);
+    roundRect(sw, 13, mix(t.border, t.accent, amount));
+    DrawCircleV({sw.x + 13 + 18*amount, sw.y + 13}, 9, mix(t.text, t.accentText, amount));
     if (rawClicked(r)) {
         value = !value;
         sound::play(sound::Id::Toggle);
@@ -315,9 +376,10 @@ void toast(const std::string& message) {
 void drawToast() {
     State& s = S();
     if (s.toastText.empty() || GetTime() > s.toastUntil) return;
-    const float alpha = (float)std::min(1.0, (s.toastUntil - GetTime()) / 0.4);
+    const float left = float(s.toastUntil - GetTime());
+    const float alpha = !motion() ? 1.0f : std::clamp(std::min(left / 0.28f, (2.8f - left) / 0.18f), 0.0f, 1.0f);
     const Vector2 m = measure(s.toastText, 17);
-    const Rectangle r{(screenW() - m.x) / 2 - 20, screenH() - 80.0f, m.x + 40, 44};
+    const Rectangle r{(screenW() - m.x) / 2 - 20, screenH() - 80.0f + 12*(1-alpha)*(1-alpha), m.x + 40, 44};
     roundRect(r, 10, fade(s.theme.panel2, alpha));
     roundRectLines(r, 10, 1, fade(s.theme.accent, alpha));
     textCentered(s.toastText, r, 17, fade(s.theme.text, alpha));

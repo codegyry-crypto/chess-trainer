@@ -5,34 +5,34 @@ namespace {
 std::vector<Theme> makeThemes() {
     std::vector<Theme> t;
     t.push_back({
-        "night", "Ночь", "Графит и лаванда",
-        hex(0x17161e), hex(0x21202b), hex(0x302e3e), hex(0x413e50),
-        hex(0xf6f3fb), hex(0xb7b2c8),
-        hex(0xc4adff), hex(0x24173f),
-        hex(0x493962), hex(0xe4d6ff),
-        hex(0x302e3e), hex(0xc4adff), hex(0x24173f),
-        hex(0x85e0b7), hex(0xff8e89),
-        hex(0xebe5f2), hex(0x9181ae), hex(0xffbf72, 185), hex(0xffcc88, 185),
+        "night", "Ночь", "Морская глубина, мята и латунь",
+        hex(0x0c171c), hex(0x14252a), hex(0x20363b), hex(0x32494c),
+        hex(0xf8f5e9), hex(0xa6bfbd),
+        hex(0xf4ca86), hex(0x291e0c),
+        hex(0x39453d), hex(0xffe6bd),
+        hex(0x20363b), hex(0xf4ca86), hex(0x291e0c),
+        hex(0x77ddbf), hex(0xff9989),
+        hex(0xece7d4), hex(0x71928c), hex(0xfbb353, 180), hex(0xffcf6e, 195),
     });
     t.push_back({
-        "wood", "Дерево", "Светлая классика, как настоящая доска",
-        hex(0xf3ebdd), hex(0xfffaf1), hex(0xefe2cc), hex(0xe0d0b4),
-        hex(0x3b2b1a), hex(0x715b43),
-        hex(0x7a4e2a), hex(0xffffff),
-        hex(0xf6dd9a), hex(0x5e3d05),
-        hex(0xe7d9c1), hex(0x3b2b1a), hex(0xfffaf1),
-        hex(0x3b7d1f), hex(0xc0392b),
-        hex(0xf0d9b5), hex(0xb58863), hex(0xcdd25a, 150), hex(0x6e8b3d, 150),
+        "wood", "Дерево", "Орех и тёплая бумага",
+        hex(0xeee9df), hex(0xfffcf6), hex(0xebe4d8), hex(0xd8cebc),
+        hex(0x30291e), hex(0x715f4e),
+        hex(0x774524), hex(0xfff9ed),
+        hex(0xf5dfbd), hex(0x542b11),
+        hex(0xe7d9c1), hex(0x493122), hex(0xfffaf1),
+        hex(0x266449), hex(0xa32a25),
+        hex(0xf0d9b5), hex(0xb58863), hex(0xfecc58, 174), hex(0x72954d, 150),
     });
     t.push_back({
-        "arena", "Арена", "Чёрная с оранжевым, как на FACEIT",
-        hex(0x0f0f12), hex(0x1a1a1f), hex(0x26262d), hex(0x2f2f38),
-        hex(0xf2f2f2), hex(0x8d8d96),
-        hex(0xff5500), hex(0xffffff),
-        hex(0x4a2410), hex(0xffb37a),
-        hex(0x26262d), hex(0xff5500), hex(0xffffff),
-        hex(0x3ed07a), hex(0xff4040),
-        hex(0xd9d9de), hex(0x4d4d57), hex(0xff7828, 115), hex(0xff5500, 140),
+        "arena", "Арена", "Графит с огненным акцентом",
+        hex(0x121216), hex(0x1d1e25), hex(0x2a2a35), hex(0x3e3d49),
+        hex(0xf9f8f7), hex(0xb8b8c5),
+        hex(0xff8857), hex(0x29130b),
+        hex(0x512d23), hex(0xffc198),
+        hex(0x2a2a35), hex(0xff8857), hex(0x29130b),
+        hex(0x6edd9b), hex(0xff8278),
+        hex(0xe5e5ea), hex(0x737380), hex(0xff8a4c, 160), hex(0xff9563, 153),
     });
     return t;
 }

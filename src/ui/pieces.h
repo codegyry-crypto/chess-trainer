@@ -12,6 +12,8 @@
 struct NSVGimage;
 
 namespace ui {
+Texture2D loadSvgIcon(const std::filesystem::path& path, int size = 192);
+
 class PieceSet {
 public:
     PieceSet(std::string id, std::string desc, std::filesystem::path dir);

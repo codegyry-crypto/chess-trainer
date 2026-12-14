@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="neck" x1="0%" y1="0%" x2="95%" y2="100%">
+      <stop offset="0" stop-color="#fffcef"/><stop offset="0.5" stop-color="#ffdeb1"/><stop offset="1" stop-color="#ac6640"/>
+    </linearGradient>
+    <linearGradient id="mane" x1="0%" y1="100%" x2="75%" y2="0%">
+      <stop offset="0" stop-color="#102c31"/><stop offset="1" stop-color="#407779"/>
+    </linearGradient>
+    <linearGradient id="plinth">
+      <stop offset="0" stop-color="#ffedbd"/><stop offset="0.35" stop-color="#edc58b"/>
+      <stop offset="0.82" stop-color="#b17140"/><stop offset="1" stop-color="#f8c983"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#112c33" stroke-linecap="round" stroke-linejoin="round" stroke-width="4">
+    <path d="M92 68 123 13 130 40C173 34 214 61 227 110L213 101Q230 126 222 165L210 156 206 205H114Z" fill="url(#mane)"/>
+    <path d="M84 55 74 9Q90 14 110 38L132 38Q182 51 194 100C208 153 170 166 188 208H58C52 177 81 164 101 146Q118 130 113 108L64 125 50 144Q22 149 18 123L70 63Z" fill="url(#neck)"/>
+    <path d="M86 56 79 21 102 44 131 44 76 72 22 125 67 62Z" fill="#ffffe9" stroke="none"/>
+    <path d="M72 73 43 114 75 101 102 76Z" fill="#f3c58f" stroke="none"/>
+    <path d="M101 92C136 53 187 107 148 140C131 155 94 166 80 197L60 201Q59 177 98 151Q126 128 112 106L67 124 40 122Z" fill="#fff1cd" stroke="none"/>
+    <path d="M131 60Q199 111 157 166L130 206H186Q173 186 191 131Q202 71 131 60Z" fill="#ae7046" stroke="none"/>
+    <path d="M67 124 92 110C110 100 113 91 120 79M28 134 45 132 51 137M105 47 90 40" fill="none" stroke-width="3"/>
+    <path d="M71 78 96 65 84 80 70 82Z" fill="#112c33" stroke-width="1"/>
+    <circle cx="80" cy="76" r="2" fill="#fff7cf" stroke="none"/>
+    <path d="M33 124Q38 117 45 118" fill="none" stroke-width="4"/>
+    <path d="M146 54Q196 75 205 119M164 48Q194 54 210 86M202 134 200 155" fill="none" stroke="#f8c983" stroke-width="2.5"/>
+    <path d="M128 82Q152 98 137 120M126 156Q107 171 105 185" fill="none" stroke="#bc7848" stroke-width="3"/>
+    <path d="M64 196H183L193 209H53Z" fill="url(#plinth)"/>
+    <path d="M55 210H192L198 226H48Z" fill="url(#mane)"/>
+    <path d="M50 222H195Q206 224 207 239H38Q40 224 50 222Z" fill="url(#plinth)"/>
+    <path d="M67 201H153M52 230H111" fill="none" stroke="#fff1c6" stroke-width="3"/>
+    <path d="M117 216 124 209 131 216 124 223Z" fill="#ffe4a8" stroke="none"/>
+  </g>
+</svg>

@@ -30,7 +30,7 @@ analysis::Grade iconOf(Kind k) {
 }
 }
 
-void setEnabled(bool on) { enabled = on; }
+void setEnabled(bool on) { enabled = on; if (!on) pops.clear(); }
 
 void celebrate(Kind kind, Vector2 at, const std::string& label) {
     const sound::Id ids[] = {sound::Id::Brilliant, sound::Id::Great, sound::Id::Solved, sound::Id::Streak,

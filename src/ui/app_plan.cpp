@@ -124,51 +124,60 @@ void App::drawMenuPlan(Rectangle r) {
     const int count = int(plan.size());
     if (!count) return;
     const int done = int(std::count_if(plan.begin(), plan.end(), [](const auto& item) { return item.complete(); }));
+    card(r, 16);
+    r = {r.x+14, r.y+12, r.width-28, r.height-24};
     const Rectangle header{r.x, r.y, r.width, 40};
-    text("План дня", {r.x, r.y}, 25, hovered(header) ? t.accent : t.text, true);
+    heading("План дня", {r.x, r.y}, 25, hovered(header) ? t.accent : t.text);
     streakFlame({r.x + r.width, r.y + 4}, storage::liveStreak(profile_.streak(), storage::Profile::today()), 22);
     if (hovered(header)) setHandCursor();
     if (clicked(header)) screen_ = Screen::Plan;
     const float segment = (r.width + 5) / count;
-    for (int i = 0; i < count; ++i)
-        roundRect({r.x + i * segment, r.y + 46, segment - 5, 5}, 2, plan[i].complete() ? t.good : t.border);
-    const float listH = r.height - 114;
-    const int rows = std::clamp(int(listH / 42), 1, count);
+    for (int i = 0; i < count; ++i) {
+        const auto& it = plan[i];
+        const Rectangle bar{r.x + i * segment, r.y + 42, segment - 5, 5};
+        roundRect(bar, 2, t.border);
+        const float k = approach(bar, it.kind, std::clamp(float(it.done) / std::max(1, it.target), 0.0f, 1.0f), 12);
+        if (k > 0) roundRect({bar.x,bar.y,std::max(4.0f,bar.width*k),bar.height},2,it.complete() ? t.good : t.accent);
+    }
+    const float listH = r.height - 98;
+    const int rows = std::clamp(int(listH / 38), 1, count);
     const float rowH = std::min(62.0f, listH / rows);
     int start = 0;
     while (start + rows < count && plan[start].complete()) ++start;
     for (int i = start; i < start + rows; ++i) {
         const auto& item = plan[i];
-        const Rectangle row{r.x, r.y + 62 + (i - start) * rowH, r.width, rowH};
+        const Rectangle row{r.x, r.y + 54 + (i - start) * rowH, r.width, rowH};
         const bool locked = item.needsPrev && i > 0 && !plan[i - 1].complete();
         const bool hot = !locked && hovered(row);
         const float cy = row.y + rowH / 2;
-        if (hot) {
-            roundRect(row, 6, t.panel2);
-            setHandCursor();
-        }
-        const Vector2 c{row.x + 14, cy};
+        const float focus = approach(row, "plan:" + item.kind, hot ? 1.0f : 0.0f);
+        if (hot) setHandCursor();
+        if (focus > 0) roundRect(row, 8, fade(t.panel2,focus));
+        const Vector2 c{row.x + 12, cy};
         if (item.complete()) {
             DrawCircleV(c, 9, t.good);
             checkMark(c, 9, t.bg);
-        } else DrawRing(c, 7, 9, 0, 360, 32, hot ? t.accent : t.sub);
-        std::string title = item.title;
-        if (measure(title, 16).x > row.width - 106) {
-            if (item.kind == "puzzles") title = std::to_string(item.target) + " задач по тактике";
-            if (item.kind == "lesson") title = "Пройти урок";
-            if (item.kind == "endgame") title = "Сыграть эндшпиль";
-            if (item.kind == "opening") title = "Повторить дебют";
+        } else if (locked) {
+            DrawRing({c.x, cy-1},3,5,180,360,18,t.sub);
+            roundRect({c.x-6,cy-1,12,9},2,t.sub);
+        } else {
+            DrawRing(c,7,9,0,360,32,mix(t.sub,t.accent,focus));
+            if (item.done > 0) DrawRing(c,6,9,-90,-90+360.0f*item.done/std::max(1,item.target),32,t.accent);
         }
         const std::string time = std::to_string(item.minutes) + " мин";
-        text(title, {row.x + 34, cy - 10}, 16, item.complete() || locked ? t.sub : t.text);
-        text(time, {row.x + row.width - measure(time, 15).x - 6, cy - 9}, 15, t.sub);
+        const float xTime = row.x + row.width - measure(time,15).x - 3;
+        const float f = row.width < 286 ? 15.0f : 16.0f;
+        const float room = xTime - row.x - 39;
+        const std::string title = fitLabel(item.title, room, f);
+        text(title, {row.x + 30 + focus*2, cy - 10}, f, item.complete() || locked ? t.sub : t.text);
+        text(time, {xTime, cy - 9}, 15, t.sub);
         if (hot && clicked(row)) {
             if (item.complete()) screen_ = Screen::Plan;
             else startPlanItem(item);
             return;
         }
     }
-    const Rectangle footer{r.x, r.y + 70 + rows * rowH, r.width, 44};
+    const Rectangle footer{r.x, r.y + 54 + rows * rowH, r.width, 44};
     if (hovered(footer)) setHandCursor();
     text("Весь план  ›", {r.x, footer.y + 10}, 17, hovered(footer) ? t.text : t.accent, true);
     const std::string score = std::to_string(done) + " из " + std::to_string(count);
@@ -184,9 +193,8 @@ void App::drawPlan() {
     const auto plan = todayPlan();
     const float w = std::min(900.0f, W - 2 * M - 32), left = std::floor((W - w) / 2);
     float y = M + 60;
-    text("План дня", {left, y}, 30, t.text, true);
-    text("Около " + std::to_string(storage::planMinutes(plan)) +
-             " минут. План собран на сегодня, пункты отмечаются сами, когда ты их проходишь.",
+    heading("План дня", {left, y}, 32, t.text);
+    text("Около " + std::to_string(storage::planMinutes(plan)) + " мин   ·   Выполненные задания отмечаются автоматически",
          {left, y + 44}, 16, t.sub);
     const int streak = storage::liveStreak(profile_.streak(), storage::Profile::today());
     streakFlame({left + w, y + 4}, streak, 24);
@@ -198,14 +206,18 @@ void App::drawPlan() {
         const storage::PlanItem& it = plan[i];
         const Rectangle r{left, y, w, rowH};
         card(r);
+        const float k = approach(r, it.kind, hovered(r) ? 1.0f : 0.0f);
+        if (k > 0) roundRectLines(r, 12, 1, fade(t.accent,0.65f*k));
         const Vector2 c{r.x + 36, r.y + rowH / 2};
         if (it.complete()) {
             DrawCircleV(c, 16, t.good);
             checkMark(c, 16, t.bg);
         } else {
-            DrawCircleLinesV(c, 16, t.border);
+            DrawRing(c, 14, 16, 0, 360, 40, t.border);
+            if (it.done>0) DrawRing(c, 13, 16, -90, -90+360.0f*it.done/std::max(1,it.target), 40, t.accent);
+            textCentered(std::to_string(i+1),{c.x-14,c.y-14,28,28},15,t.sub,true);
         }
-        text(it.title, {r.x + 68, r.y + rowH / 2 - 24}, 20, it.complete() ? t.sub : t.text, true);
+        text(fitLabel(it.title,w-250,20,true), {r.x + 68, r.y + rowH / 2 - 24}, 20, it.complete() ? t.sub : t.text, true);
         const std::string sub = it.target > 1 ? std::to_string(std::min(it.done, it.target)) + " из " +
                                                     std::to_string(it.target) + " · около " + std::to_string(it.minutes) + " мин"
                                               : "Около " + std::to_string(it.minutes) + " мин";

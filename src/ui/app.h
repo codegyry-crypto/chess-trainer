@@ -190,12 +190,14 @@ private:
     std::filesystem::path assetsDir_;
     Settings settings_;
     PieceLibrary pieces_;
-    Texture2D dusk_{};
+    Texture2D knight_{};
     BoardView board_;
     GameSession session_;
     std::vector<std::string> credits_;
 
     Screen screen_ = Screen::Menu;
+    Screen drawnScreen_ = Screen::Menu;
+    double screenStart_ = -1;
     bool newGameOpen_ = false;
     bool chess960_ = false;
     int chess960Pos_ = -1;
@@ -310,6 +312,7 @@ private:
     int lessonSec_ = 0, lessonIdx_ = -1, lessonStep_ = 0;
     float lessonScroll_ = 0;
     Texture2D owl_{};
+    std::unordered_map<std::string, Texture2D> lessonIcons_;
     bool lessonLibrary_ = false;
     float pathScroll_ = -1;
     int pathSelection_ = -1, lessonResume_ = 1;

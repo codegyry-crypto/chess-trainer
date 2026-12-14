@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(ChessTrainer VERSION 1.5.0 LANGUAGES C CXX)
+project(ChessTrainer VERSION 1.6.0 LANGUAGES C CXX)
 file(WRITE ${CMAKE_BINARY_DIR}/version.iss "#define AppVer \"${PROJECT_VERSION}\"")
 
 set(CMAKE_CXX_STANDARD 20)
@@ -119,6 +119,7 @@ add_executable(ChessTrainer WIN32
     src/ui/theme.cpp
     src/ui/titlebar.cpp
     src/ui/ui.cpp
+    src/ui/observatory.cpp
 )
 target_include_directories(ChessTrainer PRIVATE src)
 target_include_directories(ChessTrainer SYSTEM PRIVATE third_party/nanosvg)

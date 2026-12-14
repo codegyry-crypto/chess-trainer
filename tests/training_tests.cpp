@@ -168,6 +168,12 @@ static void testLessons() {
                     }
                 }
                 CHECK(r == PuzzleRun::Result::Solved);
+                if (l.id == "start-special" && (st.solution.front() == "d5e6" || st.solution.front() == "c4d3")) {
+                    const bool white = st.solution.front() == "d5e6";
+                    CHECK(run.position().lastMove().isEnPassant());
+                    CHECK(run.position().at(parseSquare(white ? "e6" : "d3")) == (white ? WPawn : BPawn));
+                    CHECK(run.position().at(parseSquare(white ? "e5" : "d4")) == NoPiece);
+                }
                 if (l.id == "start-mate") CHECK(run.position().inCheck() && run.position().legalMoves().empty());
                 CHECK(!st.after.empty());
             }

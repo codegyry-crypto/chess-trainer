@@ -1,6 +1,7 @@
 #include "ui/board_view.h"
 
 #include "ui/ui.h"
+#include "ui/observatory.h"
 
 #include <algorithm>
 #include <cmath>
@@ -209,6 +210,7 @@ Move BoardView::update(Rectangle r, Position& pos, bool interactive, PieceSet& s
         dragging_ = false;
     }
 
+    engravedFrame(rect_);
     for (int sq = 0; sq < 64; ++sq) {
         const bool light = (fileOf(sq) + rankOf(sq)) % 2 == 1;
         DrawRectangleRec(squareRect(sq), light ? t.light : t.dark);
@@ -219,7 +221,16 @@ Move BoardView::update(Rectangle r, Position& pos, bool interactive, PieceSet& s
         DrawRectangleRec(squareRect(last.from), fade(hl, 0.72f));
         DrawRectangleRec(squareRect(last.to), hl);
     }
-    if (selected_ >= 0) DrawRectangleRec(squareRect(selected_), t.selected);
+    const float selection = approach(rect_, "select", selected_ >= 0 ? 1.0f : 0.0f, 22);
+    if (selected_ >= 0) {
+        const Rectangle src = squareRect(selected_);
+        DrawRectangleRec(src, t.selected);
+        if (opt.animate && !opt.hidePieces) {
+            DrawRectangleLinesEx(src, 2.0f+2.0f*(1-selection), fade(t.accent,0.72f));
+        }
+    }
+    if (input && ownPiece(hoverSq) && !opt.hidePieces && !promoOpen_ && !dragging_)
+        DrawRectangleRec(squareRect(hoverSq), fade(hex(0xffffff),0.17f));
 
     if (pos.inCheck()) {
         const Vector2 c = squareCenter(pos.kingSquare(pos.sideToMove()));
@@ -267,12 +278,12 @@ Move BoardView::update(Rectangle r, Position& pos, bool interactive, PieceSet& s
             if (hot) DrawRectangleRec(squareRect(m.to), fade(hex(0xffffff), 0.24f));
             if (m.isCapture() || pos.at(m.to) != NoPiece)
                 DrawRing(c, cell_ * (hot ? 0.39f : 0.43f), cell_ * 0.49f, 0, 360, 48, dot);
-            else DrawCircleV(c, cell_ * (hot ? 0.19f : 0.135f), dot);
+            else DrawCircleV(c, cell_ * (hot ? 0.19f : 0.135f) * (0.65f+0.35f*selection), dot);
         }
     }
 
     if (animating && !opt.hidePieces) {
-        const float k = progress * progress * (3 - 2 * progress);
+        const float k = progress * progress * progress * (progress * (6*progress - 15) + 10);
         const float lift = cell_ * 0.1f * 4 * k * (1 - k);
         for (const Anim& a : anims_) {
             const Rectangle f = squareRect(a.from), to = squareRect(a.to);

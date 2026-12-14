@@ -2,8 +2,10 @@
 
 #include "ui/sound.h"
 #include "ui/ui.h"
+#include "ui/observatory.h"
 
 #include <raylib.h>
+#include <rlgl.h>
 
 #include <algorithm>
 #include <cmath>
@@ -40,7 +42,7 @@ void App::openLesson(int sec, int idx) {
     lessonLibrary_ = sec != 0;
     pathSelection_ = -1;
     lessonResume_ = 1;
-    if (sec == 0 && !lessonsDone_.count(lesson().id))
+    if (sec == 0 && lesson().steps.size() > 1 && !lessonsDone_.count(lesson().id))
         lessonResume_ = std::clamp(std::atoi(profile_.value("step:" + lesson().id).c_str()), 1, int(lesson().steps.size()) - 1);
     setLessonStep(0);
 }
@@ -90,7 +92,8 @@ void App::drawLessonPath() {
     const auto& course = lessons_.front().lessons;
     const int count = int(course.size());
     const float h = screenH(), w = screenW();
-    const float side = std::clamp(w * 0.39f, 424.0f, 520.0f);
+    constexpr float phi = 1.618034f;
+    const float side = std::max(390.0f, std::min((w - 3 * M) / (1 + phi), (h - 112) / phi));
     const float size = std::floor(std::min(w - side - 3 * M, h - 112) / 8) * 8;
     const float left = std::floor((w - side - size - M) / 2);
     const float x = left + size + M, y = (h - size) / 2;
@@ -102,11 +105,12 @@ void App::drawLessonPath() {
             if (next == i) ++next;
         }
     }
-    const float step = 80;
-    const float limit = std::max(0.0f, (count + 2) * step + 48 - area.height);
+    const float dx = (side - 32) / 4;
+    const float step = dx * 0.75f;
+    const float limit = std::max(0.0f, (count + 2.4f) * step - area.height);
     if (pathSelection_ < 0) {
         pathSelection_ = std::min(next, count - 1);
-        pathScroll_ = std::max(0.0f, pathSelection_ * step - area.height * 0.32f);
+        pathScroll_ = std::max(0.0f, (pathSelection_ + 1.18f) * step - area.height / (phi * phi));
         board_.reset();
         board_.setHintArrows({});
     }
@@ -119,17 +123,13 @@ void App::drawLessonPath() {
         return;
     }
     card({x, M, side, h - 2 * M});
-    text("Первые шаги", {x + 20, 40}, 26, t.text, true);
+    heading("Первые шаги", {x + 20, 40}, 27, t.text);
     const std::string score = std::to_string(done) + " из " + std::to_string(count);
     text(score, {x + side - 20 - measure(score, 17).x, 47}, 17, t.sub);
     drawProgressBar({x + 20, 84, side - 40, 6}, float(done) / count, t.good);
-    text("Начальный", {x + 20, 111}, 16, t.accent, true);
-    text("Средний", {x + side * 0.39f, 111}, 16, t.sub);
-    text("Продвинутый", {x + side - 132, 111}, 16, t.sub);
-    for (float lock : {x + side * 0.39f - 16, x + side - 148}) {
-        DrawRing({lock, 118}, 3, 5, 180, 360, 20, t.sub);
-        roundRect({lock - 6, 118, 12, 9}, 2, t.sub);
-    }
+    text("Карта уроков", {x + 20, 110}, 16, t.accent, true);
+    const std::string hint = "Прокрутка колёсиком";
+    text(hint, {x+side-20-measure(hint,15).x, 111}, 15, t.sub);
 
     pathScroll_ += GetMouseWheelMove() * 62;
     if (IsKeyPressed(KEY_UP) || IsKeyPressedRepeat(KEY_UP)) pathScroll_ += step;
@@ -140,53 +140,98 @@ void App::drawLessonPath() {
         pathScroll_ = limit * (1 - (mouse().y - area.y - thumb / 2) / (area.height - thumb));
     pathScroll_ = std::clamp(pathScroll_, 0.0f, limit);
     const float mid = x + side / 2;
+    const float scroll = approach(area, "lesson-path", pathScroll_, 18);
     const auto point = [&](int i) {
         constexpr float bends[] = {-1, 0, 1, 0};
-        return Vector2{mid + bends[i % 4] * 78, area.y + area.height - 54 + pathScroll_ - i * step};
+        return Vector2{mid + bends[i % 4] * dx, area.y + area.height - step * 1.18f + scroll - i * step};
     };
     beginClip(area);
-    DrawRectangleRec(area, mix(t.bg, t.panel, 0.34f));
-    for (int i = 0; i < count; ++i)
-        DrawLineEx(point(i), point(i + 1), 8, i < next ? t.good : t.border);
-    auto& pieces = pieces_.get(settings_.pieceSet);
-    constexpr chess::Piece icons[] = {chess::WPawn, chess::WRook, chess::WKnight, chess::WQueen, chess::WBishop,
-                                      chess::WKing, chess::WRook, chess::WPawn, chess::WKnight, chess::WKing};
-    for (int i = 0; i < count; ++i) {
-        const Vector2 p = point(i);
-        if (p.y < area.y - 44 || p.y > area.y + area.height + 44) continue;
-        const bool passed = lessonsDone_.count(course[i].id);
-        const bool selected = i == pathSelection_;
-        const Rectangle row{x + 8, p.y - 38, side - 28, 76};
-        const bool hot = hovered(area) && hovered(row);
-        const Color col = passed ? t.good : selected || i == next ? t.accent : hot ? t.border : t.panel2;
-        auto tile = [&](float dy, float width, Color color) {
-            Vector2 v[] = {{p.x, p.y + dy - width * 0.7f}, {p.x - width, p.y + dy},
-                           {p.x, p.y + dy + width * 0.7f}, {p.x + width, p.y + dy}};
-            DrawTriangle(v[0], v[1], v[2], color);
-            DrawTriangle(v[0], v[2], v[3], color);
-        };
-        if (selected) tile(0, 56, t.text);
-        tile(6, 46, mix(col, BLACK, 0.38f));
-        tile(0, 46, col);
-        if (passed) {
-            DrawLineEx({p.x - 12, p.y}, {p.x - 3, p.y + 9}, 5, t.bg);
-            DrawLineEx({p.x - 4, p.y + 9}, {p.x + 13, p.y - 10}, 5, t.bg);
-        } else pieces.draw(icons[i % std::size(icons)], {p.x - 19, p.y - 21, 38, 38});
-        const float tw = measure(course[i].title, 16, true).x;
-        const float tx = p.x >= mid ? p.x - 61 - tw : p.x + 61;
-        text(course[i].title, {tx, p.y - 11}, 16, hot || selected ? t.text : t.sub, true);
-        if (hot) {
-            setHandCursor();
-            if (clicked(row)) pathSelection_ = i;
+    const Color ground = mix(t.bg, t.panel, 0.3f);
+    const Color cell = mix(ground, t.accent, 0.09f);
+    DrawRectangleRec(area, ground);
+    for (int i = -2; i < count + 4; ++i) {
+        const float cy = point(0).y - i * step;
+        for (int j = -1; j <= 1; ++j) {
+            if ((i + j) % 2 == 0) continue;
+            const float cx = mid + j * dx;
+            DrawTriangle({cx, cy-step}, {cx-dx, cy}, {cx, cy+step}, cell);
+            DrawTriangle({cx, cy-step}, {cx, cy+step}, {cx+dx, cy}, cell);
         }
     }
-    for (int i = count; i < count + 2; ++i) {
-        const float cy = point(i).y;
-        roundRect({mid - 135, cy - 25, 270, 50}, 8, t.panel2);
-        textCentered(i == count ? "Средний · закрыто" : "Продвинутый · закрыто",
-                     {mid - 135, cy - 25, 270, 50}, 17, t.sub, true);
+
+    for (int i = 1; i < count; ++i) {
+        const Vector2 a = point(i-1), b = point(i);
+        const Color ink = lessonsDone_.count(course[i-1].id) ? t.good : t.border;
+        DrawLineEx(a,b,3,fade(ink,0.68f));
     }
-    if (limit > 0) roundRect({track.x + 6, area.y + (1 - pathScroll_ / limit) * (area.height - thumb), 4, thumb}, 2, t.sub);
+    auto& pieces = pieces_.get(settings_.pieceSet);
+    int hot = -1;
+    const float depth = step * 0.13f;
+    for (int i = 0; i < count; ++i) {
+        const Vector2 p = point(i);
+        if (p.y < area.y - step || p.y > area.y + area.height + 2 * step) continue;
+        if (i % 2 == 0) {
+            const float cx = 2*mid-p.x;
+            star({cx-26,p.y-13},5,fade(t.accent,0.6f));
+            star({cx+26,p.y-13},5,fade(t.accent,0.6f));
+            textCentered(std::to_string(i+1),{cx-16,p.y-23,32,20},14,t.accent,true);
+            textCentered(fitLabel(course[i].title,dx*1.72f,16,true),{cx-dx,p.y+1,2*dx,22},16,t.text,true);
+        }
+
+        const bool passed = lessonsDone_.count(course[i].id);
+        const Vector2 cursor = mouse();
+        const bool over = hovered(area) && std::abs(cursor.x - p.x) / dx + std::abs(cursor.y - p.y) / step < 0.83f;
+        if (over) {
+            hot = i;
+            setHandCursor();
+            if (clicked({p.x - dx, p.y - step, 2 * dx, 2 * step})) pathSelection_ = i;
+        }
+        const float lift = approach(area,"lesson:" + course[i].id,
+                                    over && !IsMouseButtonDown(MOUSE_BUTTON_LEFT) ? 5.0f : 0.0f, 20);
+        Color face = passed ? t.good : i == next ? t.accent : mix(ground, t.accent, 0.29f);
+        if (over) face = mix(face, t.text, 0.12f);
+        const auto tile = [&](float offset, float scale, Color c) {
+            rlPushMatrix();
+            rlTranslatef(p.x, p.y + offset - lift, 0);
+            rlScalef(1, step / dx, 1);
+            rlRotatef(45, 0, 0, 1);
+            const float half = dx * scale;
+            roundRect({-half, -half, 2 * half, 2 * half}, half * 0.28f, c);
+            rlPopMatrix();
+        };
+        tile(depth + lift + 3, 0.55f, fade(BLACK, 0.16f));
+        tile(depth, 0.55f, mix(face, BLACK, 0.40f));
+        if (i == pathSelection_ && i != next) tile(0, 0.59f, t.text);
+        tile(0, 0.55f, face);
+        const auto& icon = lessonIcons_[passed ? "done" : course[i].id];
+        const float span = step * (passed ? 0.61f : 0.79f);
+        const Rectangle dst{p.x - span / 2, p.y - lift - span / 2, span, span};
+        if (icon.id) {
+            const Color tint = passed ? t.bg : WHITE;
+            DrawTexturePro(icon, {0, 0, float(icon.width), float(icon.height)}, dst, {}, 0, tint);
+        } else textCentered(std::to_string(i + 1), dst, 24, t.text, true);
+    }
+    if (next < count) {
+        const Vector2 p = point(next);
+        const float tip = p.y - step * 0.62f - (hot == next ? 4 : 0);
+        const float half = std::min(62.0f, dx * 0.49f);
+        const Rectangle label{p.x - half, tip - 44, half * 2, 36};
+        if (hovered(area) && hovered(label)) {
+            setHandCursor();
+            if (clicked(label)) pathSelection_ = next;
+        }
+        for (int i = 3; i > 0; --i) {
+            const float b = i * 3.0f;
+            roundRect({label.x-b, label.y-b, label.width+2*b, label.height+2*b}, 8+b, fade(t.accent, 0.1f));
+        }
+        roundRect(label, 8, t.text);
+        DrawTriangle({p.x - 10, tip - 10}, {p.x, tip}, {p.x + 10, tip - 10}, t.text);
+        textCentered("Далее", label, 18, t.bg, true);
+    }
+    const Color clear = fade(t.panel, 0);
+    DrawRectangleGradientEx({x, area.y, side, 30}, t.panel, clear, clear, t.panel);
+    DrawRectangleGradientEx({x, area.y + area.height - 36, side, 36}, clear, t.panel, t.panel, clear);
+    if (limit > 0) roundRect({track.x + 6, area.y + (1 - scroll / limit) * (area.height - thumb), 4, thumb}, 2, t.sub);
     endClip();
 
     const auto& chosen = course[pathSelection_];
@@ -197,7 +242,7 @@ void App::drawLessonPath() {
     opt.coords = true;
     board_.update({left, y, size, size}, preview, false, pieces, opt);
     if (owl_.id) DrawTexturePro(owl_, {0, 0, float(owl_.width), float(owl_.height)}, {left, y + size + 7, 42, 42}, {}, 0, WHITE);
-    text(done == count ? "Все уроки пройдены!" : "Выбери урок на карте", {left + 54, y + size + 17}, 17, t.sub);
+    text(hot >= 0 ? course[hot].title : done == count ? "Все уроки пройдены!" : "Выбери урок на карте", {left + 54, y + size + 17}, 17, t.sub);
     text(chosen.title, {x + 20, h - 117}, 21, t.text, true);
     const std::string tasks = "Заданий " + std::to_string(chosen.steps.size() - 1);
     text(tasks, {x + side - 20 - measure(tasks, 15).x, h - 112}, 15, t.sub);
@@ -211,7 +256,7 @@ void App::drawLessonList() {
     const float W = screenW(), H = screenH();
     const float left = 56, top = 40;
 
-    text("Уроки", {left, top}, 34, t.text, true);
+    heading("Все уроки", {left, top}, 34, t.text);
     const size_t total = lessonCount();
     text("Пройдено " + std::to_string(lessonsDone_.size()) + " из " + std::to_string(total), {left, top + 48}, 16, t.sub);
     roundRect({left, top + 76, 320, 8}, 4, t.panel2);
@@ -248,15 +293,16 @@ void App::drawLessonList() {
     if (inArea) lessonScroll_ -= GetMouseWheelMove() * 60;
     lessonScroll_ = std::clamp(lessonScroll_, 0.0f, std::max(0.0f, contentH - area.height));
 
+    const float offset = approach(area, "lesson-list", lessonScroll_, 16);
     beginClip(area);
     for (size_t s = 0; s < lessons_.size(); ++s) {
         const auto& sec = lessons_[s];
         Rectangle r = cards[s];
-        r.y += area.y - lessonScroll_;
+        r.y += area.y - offset;
         card(r);
         int done = 0;
         for (const auto& l : sec.lessons) done += int(lessonsDone_.count(l.id));
-        text(std::to_string(s + 1) + ". " + sec.title, {r.x + 18, r.y + 15}, 19, t.text, true);
+        text(fitLabel(std::to_string(s + 1) + ". " + sec.title, r.width - 80, 19, true), {r.x + 18, r.y + 15}, 19, t.text, true);
         const std::string cnt = std::to_string(done) + "/" + std::to_string(sec.lessons.size());
         text(cnt, {r.x + r.width - 18 - measure(cnt, 15).x, r.y + 18}, 15, done == int(sec.lessons.size()) ? t.good : t.sub);
         for (size_t i = 0; i < sec.lessons.size(); ++i) {
@@ -275,7 +321,7 @@ void App::drawLessonList() {
             } else {
                 DrawCircleLinesV(c, 8, t.sub);
             }
-            text(l.title, {rr.x + 38, rr.y + 7}, 16, t.text);
+            text(fitLabel(l.title, rr.width - 48, 16), {rr.x + 38, rr.y + 7}, 16, t.text);
             if (hot && clicked(rr)) openLesson(int(s), int(i));
         }
     }
@@ -284,7 +330,7 @@ void App::drawLessonList() {
 
 void App::drawLessons() {
     if (lessonIdx_ < 0) {
-        if (lessonLibrary_ || lessons_.empty()) drawLessonList();
+        if (lessonLibrary_ || lessons_.empty() || lessons_.front().lessons.empty()) drawLessonList();
         else drawLessonPath();
         return;
     }
@@ -328,7 +374,12 @@ void App::drawLessons() {
     if (active && (first || puzzleHint_ > 0)) {
         const Move e = run_.expected();
         const int to = e.isCastle() ? chess::castleKingTo(e) : e.to;
-        arrows.push_back({e.from, first || puzzleHint_ >= 2 ? to : e.from, hex(0xfaad32, 196)});
+        const bool showMove = first || puzzleHint_ >= 2 || e.isEnPassant();
+        if (e.isEnPassant()) {
+            const int captured = chess::makeSquare(chess::fileOf(e.to), chess::rankOf(e.from));
+            arrows.push_back({captured, captured, hex(0xfaad32, 196)});
+        }
+        arrows.push_back({e.from, showMove ? to : e.from, hex(0xfaad32, 196)});
     }
     board_.setHintArrows(std::move(arrows));
     const Move m = board_.update(boardRect, run_.position(), active, pieces_.get(settings_.pieceSet), opt);
@@ -347,8 +398,8 @@ void App::drawLessons() {
 
     const float x = boardRect.x + size + M, px = x + 20, width = PanelL - 40;
     card({x, M, PanelL, H - 2 * M});
-    text(lessons_[lessonSec_].title, {px, 44}, 16, t.sub);
-    text(l.title, {px, 70}, 24, t.text, true);
+    text(lessons_[lessonSec_].title, {px, 44}, 16, t.accent, true);
+    heading(l.title, {px, 70}, l.title.size() > 42 ? 22.0f : 27.0f, t.text);
     const auto exercise = [](const auto& step) { return !step.solution.empty(); };
     const int total = int(std::count_if(l.steps.begin(), l.steps.end(), exercise));
     const int number = int(std::count_if(l.steps.begin(), l.steps.begin() + lessonStep_ + 1, exercise));
@@ -367,7 +418,26 @@ void App::drawLessons() {
     if (task) {
         text("Задание " + std::to_string(number) + " из " + std::to_string(total), {px, 256}, 19, t.text, true);
         const float earned = solved ? std::clamp((age - 0.65f) * 5, 0.0f, 1.0f) : 0;
-        drawProgressBar(bar, (number - 1 + earned) / total, t.good);
+        const float span = (width+4)/total;
+        for (int i=0; i<total; ++i) {
+            const bool current = i+1 == number;
+            const Rectangle part{bar.x+span*i,bar.y,span-4,9};
+            roundRect(part,4,current ? mix(t.border,t.accent,0.57f) : t.border);
+            if (i+1 < number) roundRect(part,4,t.good);
+            if (current && earned > 0) roundRect({part.x,part.y,part.width*earned,9},4,t.good);
+        }
+        if (active) {
+            const float top = H-246;
+            const Rectangle tip{px,top,width,128};
+            roundRect(tip,14,mix(t.panel,t.accent,0.055f));
+            star({px+26,top+28},7,t.accent);
+            text("Как сделать ход", {px+46,top+16},18,t.accent,true);
+            const char* help = first || puzzleHint_ > 1
+                ? "Нажми на фигуру у начала стрелки, затем на поле, на которое она указывает."
+                : puzzleHint_ ? "Фигура уже отмечена. Попробуй найти для неё лучшее поле."
+                : "Перетащи фигуру или нажми сначала на неё, затем на поле назначения.";
+            textWrapped(help,{px+18,top+50,width-36,0},17,t.text);
+        }
         if (solved || wrong) {
             textWrapped(solved ? st.after : st.text, {px, 330, width, 0}, 17, t.text);
             const Move a = lessonAttempt_;
@@ -429,7 +499,7 @@ void App::drawLessons() {
             return;
         }
     } else if (button(action, puzzleHint_ ? "Показать ход" : "Подсказка", Style::Secondary, active && puzzleHint_ < 2))
-        puzzleHint_ = first ? 2 : puzzleHint_ + 1;
+        puzzleHint_ = first || run_.expected().isEnPassant() ? 2 : puzzleHint_ + 1;
 }
 
 }

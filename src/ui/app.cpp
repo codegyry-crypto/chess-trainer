@@ -7,6 +7,7 @@
 #include "rating/elo.h"
 #include "ui/titlebar.h"
 #include "ui/ui.h"
+#include "ui/observatory.h"
 
 #include <raylib.h>
 #include <rlgl.h>
@@ -139,7 +140,10 @@ int App::run(int argc, char** argv) {
     if (!shotTheme.empty()) settings_.theme = shotTheme;
     if (!shotPieces.empty()) settings_.pieceSet = shotPieces;
 
-    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
+    const bool shooting = !shotFile_.empty();
+    if (shooting) settings_.checkUpdates = settings_.soundOn = settings_.uiSounds = false;
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT |
+                   (shooting ? FLAG_WINDOW_HIDDEN | FLAG_WINDOW_UNFOCUSED : FLAG_VSYNC_HINT));
     InitWindow(1280, 800, "Шахматный тренер");
     {
         const float k = scale();
@@ -149,7 +153,8 @@ int App::run(int argc, char** argv) {
         SetWindowPosition(std::max(0, (GetMonitorWidth(mon) - int(1280 * k)) / 2),
                           std::max(0, (GetMonitorHeight(mon) - int(800 * k)) / 2));
     }
-    if (shotFile_.empty() || shotMax) MaximizeWindow();
+    if (!shooting) MaximizeWindow();
+    else if (shotMax) SetWindowSize(GetMonitorWidth(GetCurrentMonitor()), GetMonitorHeight(GetCurrentMonitor()));
     else if (compact) SetWindowSize(int(1000 * scale()), int(680 * scale()));
     SetExitKey(KEY_NULL);
 
@@ -224,10 +229,19 @@ int App::run(int argc, char** argv) {
         }
         return tex;
     };
-    dusk_ = artwork("dusk.png");
+    knight_ = loadSvgIcon(assetsDir_ / "icon" / "observatory.svg", 512);
     owl_ = artwork("lessons/coach.png");
+    const auto icons = assetsDir_ / "lessons" / "icons";
+    lessonIcons_["done"] = loadSvgIcon(icons / "done.svg");
+    if (!lessons_.empty())
+        for (const auto& l : lessons_.front().lessons)
+            lessonIcons_[l.id] = loadSvgIcon(icons / (l.id + ".svg"));
 
     if (!shotScreen.empty()) setupShot(shotScreen);
+    if (shooting && shotScreen.rfind("fx", 0) != 0) {
+        // Screens should show the settled position, not transient fixture achievements.
+        fx::setEnabled(false);
+    }
 
     int frames = 0;
     while (!WindowShouldClose() && !quit_) {
@@ -250,8 +264,10 @@ int App::run(int argc, char** argv) {
         std::lock_guard<std::mutex> lock(helperMutex_);
         helperEngine_.stop();
     }
-    if (dusk_.id) UnloadTexture(dusk_);
+    if (knight_.id) UnloadTexture(knight_);
     if (owl_.id) UnloadTexture(owl_);
+    for (const auto& [id, texture] : lessonIcons_)
+        if (texture.id) UnloadTexture(texture);
     pieces_.unloadAll();
     ui::shutdown();
     importProgress_.cancel = true;
@@ -268,6 +284,7 @@ void App::applySettings() {
     sound::setPack(settings_.soundPack);
     sound::setVolume(settings_.volume);
     fx::setEnabled(settings_.animate);
+    setMotion(settings_.animate);
     const Theme& t = theme();
     auto toRgb = [](::Color c) { return (unsigned(c.r) << 16) | (unsigned(c.g) << 8) | c.b; };
     setTitleBarColors(GetWindowHandle(), toRgb(t.bg), toRgb(t.sub), toRgb(t.bg), t.bg.r + t.bg.g + t.bg.b < 384);
@@ -308,6 +325,11 @@ void App::frame() {
     beginScaled();
     ClearBackground(theme().bg);
     beginFrame();
+    backdrop();
+    if (drawnScreen_ != screen_) {
+        drawnScreen_ = screen_;
+        screenStart_ = GetTime();
+    }
 
     setInputEnabled(!newGameOpen_ && !ratedOpen_);
     if (screen_ != Screen::Menu) menuPuzzle_ = false;
@@ -328,6 +350,10 @@ void App::frame() {
     if (newGameOpen_) drawNewGameModal();
     if (ratedOpen_) drawRatedModal();
 
+    if (shotFile_.empty() && motion() && screenStart_ >= 0) {
+        const float k = std::clamp(float(GetTime() - screenStart_) / 0.18f, 0.0f, 1.0f);
+        if (k < 1) DrawRectangleRec({0,0,screenW(),screenH()}, fade(theme().bg, (1-k)*(1-k)*0.63f));
+    }
     drawToast();
     fx::draw();
     endFrame();
@@ -338,28 +364,35 @@ void App::frame() {
 void App::drawMenuNav(float width) {
     const Theme& t = theme();
     const float h = screenH();
-    DrawRectangleRec({0, 0, width, h}, t.panel);
-    const float x = 25, y = 41;
-    for (int i = 0; i < 3; ++i) DrawRectangleRec({x + 11 * i, y, 7, 11}, t.accent);
-    DrawRectangleRec({x, y + 7, 29, 6}, t.accent);
-    DrawRectangleRec({x + 5, y + 14, 19, 13}, t.accent);
-    DrawRectangleRec({x + 1, y + 28, 27, 5}, t.accent);
-    text("Шахматный", {x + 44, y - 6}, 18, t.text, true);
-    text("тренер", {x + 44, y + 15}, 18, t.text, true);
-
-    const float step = std::clamp((h - 300) / 7, 46.0f, 60.0f);
+    const Color edge = mix(t.panel, t.bg, 0.22f);
+    DrawRectangleGradientEx({0, 0, width, h}, t.panel, edge, edge, t.panel);
+    DrawRectangleRec({width-1,0,1,h},fade(t.border,0.65f));
+    const Vector2 crest{43,52};
+    DrawRing(crest,23,24,0,360,64,fade(t.accent,0.6f));
+    DrawCircleV(crest,19,fade(t.accent,0.16f));
+    knightArt(knight_, {23,29,41,43});
+    star({63,35},5,t.accent);
+    heading("Шахматный", {78,29}, 21, t.text);
+    text("Т Р Е Н Е Р", {79,55}, 14, t.accent, true);
+    DrawRectangleRec({22,91,width-44,1}, t.border);
+    const float step = std::clamp((h - 365) / 7, 45.0f, 56.0f);
     auto link = [&](float top, int icon, const char* title, bool active = false) {
-        const Rectangle r{12, top, width - 24, 44};
+        const Rectangle r{12, top, width - 24, 42};
         const bool hot = !active && hovered(r);
-        if (hot || active) roundRect(r, 6, active ? fade(t.accent, 0.15f) : t.panel2);
-        const Color ink = active ? t.accent : hot ? t.text : t.sub;
-        symbol(icon, {r.x + 26, top + 22}, ink);
-        text(title, {r.x + 51, top + 11}, 18, ink, hot || active);
+        const float glow = approach(r, title, hot ? 1.0f : 0.0f);
+        roundRect(r, 10, active ? fade(t.accent, 0.12f) : fade(t.panel2,glow));
+        if (active) roundRect({r.x+2,top+9,3,24},2,t.accent);
+        const Color ink = active ? t.accent : mix(t.sub,t.text,glow);
+        symbol(icon, {r.x+24+glow*2,top+21}, ink);
+        text(title, {r.x + 45 + glow*2, top + 11}, 17, ink, active);
         if (hot) setHandCursor();
         return hot && clicked(r);
     };
     float top = 108;
     link(top, 0xe80f, "Главная", true);
+    if (link(top += step, 0xe823, "План дня")) screen_ = Screen::Plan;
+    text("ТРЕНИРОВКА", {29, top+step+6}, 13, t.sub, true);
+    top += 32;
     if (link(top += step, 0xe734, "Задачи")) openPuzzles(PuzzleMode::Rated);
     if (link(top += step, 0xe8f1, "Уроки")) {
         lessonIdx_ = -1;
@@ -377,21 +410,21 @@ void App::drawMenuNav(float width) {
     }
     if (link(top += step, 0xe7b3, "Видение доски")) openVision(training::VisionMode::Square);
     if (link(top + step, 0xe9d9, "Анализ")) openLastReview(Screen::Menu);
-    if (link(h - 181, 0xe713, "Настройки")) {
+    if (link(h - 173, 0xe713, "Настройки")) {
         settingsReturn_ = Screen::Menu;
         screen_ = Screen::Settings;
     }
-    if (link(h - 135, 0xe7e8, "Выход")) quit_ = true;
+    if (link(h - 129, 0xe7e8, "Выход")) quit_ = true;
 
-    const Rectangle profile{0, h - 80, width, 80};
+    const Rectangle profile{10, h - 78, width-20, 66};
     if (hovered(profile)) {
-        DrawRectangleRec(profile, t.panel2);
+        roundRect(profile, 12, t.panel2);
         setHandCursor();
     }
-    DrawRectangleRec({18, profile.y, width - 36, 1}, t.border);
+    DrawRectangleRec({18, profile.y - 4, width - 36, 1}, t.border);
     const bool cal = !profile_.calibrated();
     const int elo = profile_.rating();
-    drawLevelBadge({40, h - 40}, 21, elo, cal);
+    drawLevelBadge({40, h - 44}, 21, elo, cal);
     text("Профиль", {75, h - 64}, 18, t.text, true);
     text(cal ? "Калибровка " + std::to_string(profile_.calibrationPlayed()) + "/" + std::to_string(rating::CalibrationGames)
              : std::to_string(elo) + " Elo", {75, h - 37}, 15, t.sub);
@@ -401,10 +434,10 @@ void App::drawMenuNav(float width) {
 void App::drawMenu() {
     const Theme& t = theme();
     const float W = screenW(), H = screenH();
-    const float nav = std::clamp(W * 0.177f, 204.0f, 256.0f);
-    const float gap = std::clamp(W * 0.028f, 24.0f, 48.0f);
-    const float side = std::clamp(W * 0.265f, 278.0f, 416.0f);
-    const float size = std::floor(std::min(W - nav - side - 3 * gap, H - 184) / 8) * 8;
+    const float nav = std::clamp(W * 0.175f, 198.0f, 258.0f);
+    const float gap = std::clamp(W * 0.025f, 24.0f, 46.0f);
+    const float side = std::clamp(W * 0.286f, 280.0f, 466.0f);
+    const float size = std::floor(std::min(W - nav - side - 3 * gap, H - 174) / 8) * 8;
     const float left = std::round((W + nav - side - size - gap) / 2);
     const float top = std::round((H - size) / 2);
     const Rectangle br{left, top, size, size};
@@ -421,14 +454,18 @@ void App::drawMenu() {
         menuPuzzle_ = true;
     }
     const bool live = menuPuzzle_ && puzzleState_ != PuzzleState::Empty;
-    if (!drawUpdateBanner({left, top - 64, size, 48})) {
-        text("Тактика", {left, top - 60}, 32, t.text, true);
+    if (!drawUpdateBanner({left-4, top-73, size+8, 53})) {
+        heading("Тактика", {left - 1, top - 69}, 39, t.text);
         if (live) {
             const std::string level = "Рейтинг задачи  " + std::to_string(run_.puzzle().rating);
-            text(level, {left + size - measure(level, 16).x, top - 46}, 16, t.sub);
+            const float span = measure(level, 16, true).x;
+            const Rectangle levelBox{left + size - span - 45,top-57,span + 45,33};
+            roundRect(levelBox,16,t.panel);
+            roundRectLines(levelBox,16,1,t.border);
+            star({levelBox.x+17,levelBox.y+16},6,t.accent);
+            text(level, {levelBox.x+30,levelBox.y+7},16,t.sub,true);
         }
     }
-    DrawRectangleRec({left, top + 6, size, size}, fade(BLACK, 0.22f));
     if (live) {
         puzzleBoard(br);
         const float cy = top + size + 18;
@@ -447,8 +484,8 @@ void App::drawMenu() {
         }
         if (puzzleDelta_) label += puzzleDelta_ > 0 ? "  +" + std::to_string(puzzleDelta_) : "  " + std::to_string(puzzleDelta_);
         const Rectangle stone{left + 1, cy + 12, 18, 18};
-        roundRect(stone, 3, white ? WHITE : BLACK);
-        roundRectLines(stone, 3, 1, t.sub);
+        roundRect(stone, 9, white ? hex(0xfff9e9) : hex(0x12161a));
+        roundRectLines(stone, 9, 1.5f, t.sub);
         text(label, {left + 32, cy + 8}, 19, ink, true);
         const Rectangle next{left + size - 144, cy, 144, 42};
         if (puzzleState_ == PuzzleState::Solved) {
@@ -461,16 +498,33 @@ void App::drawMenu() {
         text(puzzlesLoading_.valid() ? "Загрузка задач…" : "Нет доступных задач", {left, top + size + 24}, 18, t.sub);
     }
 
-    float y = top - 58;
-    if (dusk_.id) {
-        const float height = side * dusk_.height / dusk_.width;
-        DrawTexturePro(dusk_, {0, 0, float(dusk_.width), float(dusk_.height)}, {right, y, side, height}, {}, 0, WHITE);
-        y += height + 14;
+    const float y = top - 65;
+    const float ah = std::min(side*0.52f, size*0.31f);
+    const Rectangle hero{right, y, side, ah + 56};
+    const bool hot = hovered(hero);
+    const float k = approach(hero,"panorama",hot ? 1.0f : 0.0f,9);
+    card(hero, 15);
+    panorama(knight_, {right + 1, y + 1, side - 2, ah}, k);
+    // Rounded mat cutouts keep the drawing and button bound to the same tile.
+    beginClip({right, y, side, ah});
+    for (int i = 0; i < 2; ++i) {
+        const float cx = i ? right+side-15 : right+15;
+        DrawRing({cx,y+15},15,23,180+i*90.0f,270+i*90.0f,18,t.bg);
     }
-    if (button({right, y, side, 52}, "Новая партия", Style::Primary, true, 20)) newGameOpen_ = true;
-    if (button({right, y + 62, side, 46}, "Играть на рейтинг", Style::Secondary)) openRated();
-    y += 142;
-    drawMenuPlan({right, y, side, top + size + 60 - y});
+    endClip();
+    const Color ink = t.accentText;
+    roundRect({right, y+ah, side,56},14,mix(t.accent,WHITE,k*0.13f));
+    DrawRectangleRec({right,y+ah,side,18},mix(t.accent,WHITE,k*0.13f));
+    text("Новая партия",{right+21,y+ah+15},21,ink,true);
+    const float dx = right+side-28+k*4, dy = y+ah+28;
+    DrawLineEx({dx-17,dy},{dx,dy},2,ink);
+    DrawLineEx({dx-7,dy-7},{dx,dy},2,ink);
+    DrawLineEx({dx-7,dy+7},{dx,dy},2,ink);
+    if (hot) setHandCursor();
+    if (clicked(hero)) newGameOpen_ = true;
+    if (button({right,y+ah+68,side,46}, "Играть на рейтинг", Style::Secondary, true, 17)) openRated();
+    const float planY = y+ah+136;
+    drawMenuPlan({right,planY,side,top+size+60-planY});
 }
 
 void App::drawNewGameModal() {
@@ -483,7 +537,7 @@ void App::drawNewGameModal() {
     const float x0 = r.x + 24, inner = mw - 48;
     card(r, 16);
     float y = r.y + 24;
-    text("Новая партия", {x0, y}, 28, t.text, true);
+    heading("Новая партия", {x0, y - 4}, 32, t.text);
     y += 54;
 
     text("Соперник", {x0, y}, 15, t.sub);
@@ -505,8 +559,10 @@ void App::drawNewGameModal() {
             const Rectangle c{x0 + (i % 5) * (cw + gap), y + (i / 5) * (ch + gap), cw, ch};
             const bool sel = settings_.botId == b.id;
             const bool hot = hovered(c);
-            roundRect(c, 6, sel ? fade(t.accent, 0.16f) : (hot ? mix(t.panel2, t.text, 0.06f) : t.panel2));
-            if (sel) roundRectLines(c, 6, 2, t.accent);
+            const float glow = approach(c, b.name, hot ? 1.0f : 0.0f);
+            roundRect(c, 12, sel ? fade(t.accent, 0.14f) : mix(t.panel2, t.accent, 0.065f*glow));
+            roundRectLines(c, 12, sel ? 1.6f : 1.0f, sel ? t.accent : mix(t.border,t.accent,0.5f*glow));
+            if (sel) star({c.x+c.width-15,c.y+15},5,t.accent);
             if (hot) setHandCursor();
             pieces_.get(settings_.pieceSet).draw(botPiece(b.rating), {c.x + 10, c.y + 9, 40, 40});
             text(std::to_string(b.rating), {c.x + 59, c.y + 17}, 19, sel ? t.accent : t.sub, true);
@@ -1038,18 +1094,23 @@ void App::drawPlayerBar(Rectangle r, chess::Color side, const Position& shown) {
     Color bg = active ? t.clockActive : t.clock, fg = active ? t.clockActiveText : t.text;
     if (hasClock && secs < 20 && session_.clocksRunning() && active) bg = t.danger, fg = WHITE;
     if (!hasClock) fg = t.sub;
-    roundRect(cr, 6, bg);
+    roundRect(cr, 11, bg);
+    if (active) {
+        const float ring = motion() ? 0.55f+0.12f*std::sin(float(GetTime())*3) : 0.55f;
+        roundRectLines({cr.x-3,cr.y-3,cr.width+6,cr.height+6},14,1,fade(bg,ring));
+    }
     textCentered(hasClock ? formatClock(secs) : "—", cr, 26, fg, true);
 }
 
 void App::drawStatusCard(Rectangle r) {
     const Theme& t = theme();
-    DrawRectangleRec(r, t.panel);
-    if (dusk_.id && session_.viewingLatest() && !session_.over()) {
-        const float w = r.height * dusk_.width / dusk_.height;
-        const Rectangle art{r.x + r.width - w, r.y, w, r.height};
-        DrawTexturePro(dusk_, {0, 0, float(dusk_.width), float(dusk_.height)}, art, {}, 0, WHITE);
-        DrawRectangleGradientEx(art, t.panel, t.panel, fade(t.panel, 0), fade(t.panel, 0));
+    card(r,14);
+    if (session_.viewingLatest() && !session_.over()) {
+        const Vector2 c{r.x+r.width-48,r.y+42};
+        DrawRing(c,31,32,0,360,72,fade(t.accent,0.35f));
+        DrawCircleV(c,26,fade(t.accent,0.08f));
+        knightArt(knight_,{c.x-29,c.y-31,58,58});
+        star({c.x+23,c.y-21},5,t.accent);
     }
     std::string title, detail;
     Color titleColor = t.text;
@@ -1274,7 +1335,7 @@ void App::drawProfile() {
     const Theme& t = theme();
     if (button({M + 8, M + 4, 120, 42}, "‹ Назад", Style::Ghost) || (inputEnabled() && IsKeyPressed(KEY_ESCAPE)))
         screen_ = Screen::Menu;
-    text("Профиль", {M + 16, M + 60}, 30, t.text, true);
+    heading("Профиль", {M + 16, M + 59}, 32, t.text);
     const char* tabs[] = {"Обзор", "Партии", "Достижения", "Ошибки в партиях"};
     float tx = M + 16 + measure("Профиль", 30, true).x + 32;
     for (int i = 0; i < 4; ++i) {
@@ -1516,7 +1577,7 @@ void App::drawSettings() {
 
     if (button({M + 8, M + 4, 120, 42}, "‹ Назад", Style::Ghost) || (inputEnabled() && IsKeyPressed(KEY_ESCAPE)))
         screen_ = settingsReturn_;
-    text("Настройки", {M, M + 64}, 28, t.text, true);
+    heading("Настройки", {M, M + 60}, 32, t.text);
 
     struct TabItem {
         SettingsTab tab;
@@ -1532,8 +1593,9 @@ void App::drawSettings() {
     for (const TabItem& ti : tabs) {
         const Rectangle r{12, y, navW - 24, 46};
         const bool sel = tab_ == ti.tab;
-        if (sel) roundRect(r, 6, fade(t.accent, 0.15f));
-        else if (hovered(r)) roundRect(r, 6, t.panel2), setHandCursor();
+        const float glow = approach(r,ti.name,hovered(r) ? 1.0f : 0.0f);
+        roundRect(r,11,sel ? fade(t.accent,0.14f) : fade(t.panel2,glow));
+        if (!sel && hovered(r)) setHandCursor();
         const Color ink = sel ? t.accent : hovered(r) ? t.text : t.sub;
         symbol(ti.icon, {r.x + 26, r.y + 23}, ink);
         text(ti.name, {r.x + 51, r.y + 12}, 18, ink, sel);
@@ -1553,7 +1615,7 @@ void App::drawSettings() {
 
 void App::drawSettingsLook(Rectangle r) {
     const Theme& cur = theme();
-    text("Тема", {r.x, r.y + 8}, 24, cur.text, true);
+    heading("Оформление", {r.x, r.y + 4}, 29, cur.text);
     const float gap = 16;
     const float cw = std::min(300.0f, (r.width - 2 * gap) / 3);
     const float ch = 236;
@@ -1670,7 +1732,7 @@ void App::drawSettingsGame(Rectangle r) {
         {"Координаты на доске", &settings_.showCoords},
         {"Показывать возможные ходы", &settings_.showLegalMoves},
         {"Подсвечивать последний ход", &settings_.highlightLastMove},
-        {"Анимация ходов", &settings_.animate},
+        {"Анимации ходов и интерфейса", &settings_.animate},
         {"Стрелка хода при просмотре партии", &settings_.showMoveArrow},
         {"Игра вдвоём: поворачивать доску к тому, чей ход", &settings_.autoFlip},
         {"Оценки ходов во время партии", &settings_.liveGrades},
@@ -1738,7 +1800,7 @@ void App::drawSettingsAbout(Rectangle r) {
     const Theme& t = theme();
     text("Шахматный тренер", {r.x, r.y + 8}, 24, t.text, true);
     text("Версия " CHESS_VERSION, {r.x, r.y + 46}, 16, t.sub);
-    const bool checking = updateCheck_.valid();
+    const bool checking = updateCheck_.valid() || updateDownload_.valid();
     if (button({r.x + 150, r.y + 36, 240, 40}, checking ? "Проверяю…" : "Проверить обновления", Style::Secondary,
                !checking, 16)) {
         manualUpdateCheck_ = true;

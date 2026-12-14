@@ -59,21 +59,21 @@ PieceSet::~PieceSet() {
         if (img) nsvgDelete(img);
 }
 
+static NSVGimage* readSvg(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::stringstream ss;
+    ss << in.rdbuf();
+    std::string data = ss.str();
+    return data.empty() ? nullptr : nsvgParse(data.data(), "px", 96.0f);
+}
+
 bool PieceSet::parse() {
     if (parsed_) return parseOk_;
     parsed_ = true;
     parseOk_ = true;
     for (int p = 0; p < 16; ++p) {
         if (!FileNames[p]) continue;
-        std::ifstream in(dir_ / (std::string(FileNames[p]) + ".svg"), std::ios::binary);
-        std::stringstream ss;
-        ss << in.rdbuf();
-        std::string data = ss.str();
-        if (data.empty()) {
-            parseOk_ = false;
-            continue;
-        }
-        svg_[p] = nsvgParse(data.data(), "px", 96.0f);
+        svg_[p] = readSvg(dir_ / (std::string(FileNames[p]) + ".svg"));
         if (!svg_[p]) parseOk_ = false;
     }
     return parseOk_;
@@ -121,10 +121,8 @@ void PieceSet::draw(chess::Piece p, Rectangle dst, Color tint) {
     DrawTexturePro(t, {0, 0, (float)t.width, (float)t.height}, dst, {0, 0}, 0, tint);
 }
 
-Image PieceSet::renderImage(chess::Piece p, int px) {
-    parse();
+static Image rasterizeSvg(NSVGimage* img, int px) {
     Image im = GenImageColor(px, px, BLANK);
-    NSVGimage* img = svg_[p];
     if (!img) return im;
     const float w = img->width > 0 ? img->width : 45.0f;
     const float h = img->height > 0 ? img->height : 45.0f;
@@ -134,6 +132,23 @@ Image PieceSet::renderImage(chess::Piece p, int px) {
                   px * 4);
     nsvgDeleteRasterizer(rast);
     return im;
+}
+
+Image PieceSet::renderImage(chess::Piece p, int px) {
+    parse();
+    return rasterizeSvg(svg_[p], px);
+}
+
+Texture2D loadSvgIcon(const fs::path& path, int size) {
+    NSVGimage* svg = readSvg(path);
+    if (!svg) return {};
+    Image im = rasterizeSvg(svg, size);
+    nsvgDelete(svg);
+    Texture2D texture = LoadTextureFromImage(im);
+    UnloadImage(im);
+    GenTextureMipmaps(&texture);
+    SetTextureFilter(texture, TEXTURE_FILTER_TRILINEAR);
+    return texture;
 }
 
 void PieceLibrary::scan(const fs::path& piecesDir) {

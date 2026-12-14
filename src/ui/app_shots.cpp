@@ -184,12 +184,18 @@ void App::setupShot(const std::string& screen) {
             }
         }
     }
-    if (screen == "lessons") {
-        for (int i = 0; i < 4; ++i) lessonsDone_.insert(lessons_[0].lessons[i].id);
+    if (screen == "lessons" || screen == "lessonstart" || screen == "lessonend") {
+        const int passed = screen == "lessons" ? 4 : screen == "lessonend" ? 9 : 0;
+        for (int i = 0; i < passed; ++i) lessonsDone_.insert(lessons_[0].lessons[i].id);
         lessonIdx_ = -1;
         screen_ = Screen::Lessons;
     }
     if (screen == "lessonintro") openLesson(0, 4);
+    if (screen == "lessonpassant") {
+        openLesson(0, 7);
+        setLessonStep(3);
+        puzzleHint_ = 2;
+    }
     if (screen == "lesson" || screen == "lessondone" || screen == "lessonwrong") {
         openLesson(0, 4);
         setLessonStep(1);

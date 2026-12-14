@@ -24,6 +24,13 @@ void drawProgressBar(Rectangle r, float k, Color fill);
 void beginClip(Rectangle r);
 void endClip();
 
+void setMotion(bool enabled);
+bool motion();
+// A stateful spring owned by its control, with invisible controls retired every frame.
+float approach(Rectangle bounds, const std::string& id, float target, float speed = 16);
+void backdrop();
+void heading(const std::string& str, Vector2 pos, float size, Color ink);
+std::string fitLabel(std::string str, float width, float size, bool bold = false);
 void beginFrame();
 void endFrame();
 

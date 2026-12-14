@@ -217,25 +217,29 @@ void App::drawEvalGraph(Rectangle r) {
     const Theme& t = theme();
     card(r);
     const Rectangle plot{r.x + 12, r.y + 12, r.width - 24, r.height - 24};
-    DrawRectangleRec(plot, ::Color{48, 48, 54, 255});
     const int n = int(review_.moves.size());
-    if (n == 0) return;
-    auto valueAt = [&](float pos) -> float {
-        const int i0 = std::clamp(int(std::floor(pos)), 0, n), i1 = std::clamp(i0 + 1, 0, n);
-        if (!evals_[i0].known) return -1;
-        const float a = float(analysis::winPercent(evals_[i0].cp));
-        if (!evals_[i1].known) return a;
-        const float b = float(analysis::winPercent(evals_[i1].cp));
-        return a + (b - a) * (pos - i0);
-    };
-    for (int x = 0; x < int(plot.width); ++x) {
-        const float v = valueAt(x * n / plot.width);
-        if (v < 0) continue;
-        const float y = plot.y + plot.height * (1 - v / 100);
-        DrawRectangleRec({plot.x + x, y, 1, plot.y + plot.height - y}, ::Color{226, 226, 226, 255});
+    const float zero = plot.y + plot.height/2;
+    roundRect(plot,6,mix(t.bg,t.panel,0.45f));
+    for (int col=1; col<8; ++col) {
+        const float x = plot.x + plot.width * col/8;
+        DrawLineEx({x,plot.y},{x,plot.y+plot.height},1,fade(t.border,0.46f));
     }
-    DrawLineEx({plot.x, plot.y + plot.height / 2}, {plot.x + plot.width, plot.y + plot.height / 2}, 1,
-               ::Color{140, 140, 140, 140});
+    DrawLineEx({plot.x,zero},{plot.x+plot.width,zero},1,t.sub);
+    if (!n || evals_.size() < review_.moves.size()+1) return;
+    auto point = [&](int i) {
+        return Vector2{plot.x+i*plot.width/n,
+            plot.y+plot.height*float(1.0-analysis::winPercent(evals_[i].cp)/100)};
+    };
+    // Two-tone area reflects the favoured side. Never invent positions while Stockfish is still computing.
+    for (int i=0; i<n; ++i) {
+        if (!evals_[i].known || !evals_[i+1].known) continue;
+        const Vector2 a=point(i), b=point(i+1);
+        for (float x=std::ceil(a.x);x<b.x;++x) {
+            const float y=a.y+(b.y-a.y)*((x-a.x)/(b.x-a.x));
+            DrawRectangleRec({x,std::min(zero,y),1,std::abs(zero-y)},fade(y<zero ? t.good : t.accent,0.32f));
+        }
+        DrawLineEx(a,b,2.1f,t.text);
+    }
     for (int i = 0; i < n && i < int(grades_.size()); ++i) {
         const Grade g = grades_[i].grade;
         if (!(isBad(g) || g == Grade::Brilliant || g == Grade::Great) || !evals_[i + 1].known) continue;
@@ -247,10 +251,19 @@ void App::drawEvalGraph(Rectangle r) {
     DrawLineEx({cx, plot.y}, {cx, plot.y + plot.height}, 2, t.accent);
     if (hovered(plot)) {
         setHandCursor();
-        const float hx = mouse().x;
-        DrawLineEx({hx, plot.y}, {hx, plot.y + plot.height}, 1, fade(t.accent, 0.5f));
-        if (IsMouseButtonDown(MOUSE_BUTTON_LEFT))
-            reviewPly_ = std::clamp(int(std::lround((hx - plot.x) / plot.width * n)), 0, n);
+        const int ply = std::clamp(int(std::lround((mouse().x-plot.x)/plot.width*n)),0,n);
+        const float hx = plot.x + ply*plot.width/n;
+        DrawLineEx({hx,plot.y},{hx,plot.y+plot.height},1,fade(t.accent,0.68f));
+        if (evals_[ply].known) {
+            DrawCircleV(point(ply),5,t.accent);
+            const std::string value=analysis::formatEval(evals_[ply]);
+            const float w=measure(value,15,true).x+18;
+            const Rectangle tip{std::clamp(hx-w/2,plot.x,plot.x+plot.width-w),
+                              point(ply).y>zero ? plot.y+2 : plot.y+plot.height-28,w,26};
+            roundRect(tip,8,t.accent);
+            textCentered(value,tip,15,t.accentText,true);
+        }
+        if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) reviewPly_ = ply;
     }
 }
 
@@ -420,7 +433,7 @@ void App::drawAnalysis() {
         DrawCircleV({r.x + 14, r.y + r.height / 2}, 10,
                     c == chess::White ? ::Color{240, 240, 240, 255} : ::Color{30, 30, 34, 255});
         DrawCircleLinesV({r.x + 14, r.y + r.height / 2}, 10, t.border);
-        const std::string& name = c == chess::White ? review_.white : review_.black;
+        const std::string name = fitLabel(c == chess::White ? review_.white : review_.black, r.width-180,18,true);
         text(name, {r.x + 34, r.y + 10}, 18, t.text, true);
         if (summary_.reviewed > 0) {
             const std::string acc = "точность " + std::to_string(int(std::lround(summary_.accuracy[ci]))) + "%";
@@ -436,7 +449,7 @@ void App::drawAnalysis() {
 
     const Rectangle sc{px, py, PanelA, 132};
     card(sc);
-    text("Разбор партии", {sc.x + 18, sc.y + 12}, 20, t.text, true);
+    heading("Разбор партии", {sc.x + 18, sc.y + 9}, 22, t.text);
     if (analyzer_.running()) {
         const std::string pr = "Stockfish: " + std::to_string(analyzer_.done()) + " из " +
                                std::to_string(analyzer_.total());
@@ -445,14 +458,14 @@ void App::drawAnalysis() {
         roundRect({sc.x + 18, sc.y + 40, sc.width - 36, 4}, 2, mix(t.bg, t.text, 0.08f));
         roundRect({sc.x + 18, sc.y + 40, std::max(4.0f, (sc.width - 36) * k), 4}, 2, t.accent);
     } else if (!analyzer_.error().empty()) {
-        text(analyzer_.error(), {sc.x + 18, sc.y + 40}, 13, t.danger);
+        text(fitLabel(analyzer_.error(),sc.width-36,13), {sc.x + 18, sc.y + 38}, 13, t.danger);
     }
     const float colW = 25, x0 = sc.x + sc.width - 14 - (analysis::GradeCount - 1) * colW;
     for (int c = 0; c < 2; ++c) {
         const float ry = sc.y + 76 + c * 26;
         const std::string& name = c == 0 ? review_.white : review_.black;
         DrawCircleV({sc.x + 25, ry + 11}, 6, c == 0 ? ::Color{240, 240, 240, 255} : ::Color{30, 30, 34, 255});
-        text(name.size() > 20 ? name.substr(0, 20) : name, {sc.x + 37, ry + 2}, 15, t.text);
+        text(fitLabel(name, x0-sc.x-90, 15), {sc.x + 37, ry + 2}, 15, t.text);
         if (summary_.reviewed > 0) {
             const std::string acc = std::to_string(int(std::lround(summary_.accuracy[c]))) + "%";
             text(acc, {x0 - 8 - measure(acc, 15, true).x, ry + 2}, 15, t.text, true);
